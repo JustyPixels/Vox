@@ -1,0 +1,18 @@
+{
+  "name": "vox-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev:desktop": "pnpm --filter @vox/desktop tauri dev -- --no-default-features",
+    "build:desktop:ui": "pnpm --filter @vox/desktop build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write \"apps/desktop/src/**/*.{ts,tsx,css}\" \"apps/desktop/*.{json,ts,js,html}\"",
+    "format:check": "prettier --check \"apps/desktop/src/**/*.{ts,tsx,css}\" \"apps/desktop/*.{json,ts,js,html}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3"
+  }
+}

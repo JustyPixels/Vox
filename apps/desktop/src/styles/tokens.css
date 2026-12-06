@@ -1,0 +1,53 @@
+:root,
+[data-theme="dark"] {
+  --vox-bg-canvas: #0b0e14;
+  --vox-bg-sidebar: #111622;
+  --vox-bg-surface: #161c2b;
+  --vox-bg-elevated: #1e263a;
+  --vox-bg-hover: rgba(148, 163, 184, 0.08);
+  --vox-bg-active: rgba(20, 184, 166, 0.14);
+  --vox-border-subtle: #263047;
+  --vox-border-strong: #364362;
+  --vox-text-primary: #f1f5f9;
+  --vox-text-secondary: #94a3b8;
+  --vox-text-muted: #64748b;
+  --vox-accent: #14b8a6;
+  --vox-accent-hover: #2dd4bf;
+  --vox-accent-fg: #042f2e;
+  --vox-accent-subtle: rgba(20, 184, 166, 0.14);
+  --vox-success: #22c55e;
+  --vox-warning: #f59e0b;
+  --vox-danger: #ef4444;
+  --vox-info: #38bdf8;
+  --vox-radius-sm: 6px;
+  --vox-radius-md: 10px;
+  --vox-radius-lg: 14px;
+  --vox-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --vox-shadow-md: 0 6px 16px rgba(0, 0, 0, 0.42);
+  --vox-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] {
+  --vox-bg-canvas: #e8edf4;
+  --vox-bg-sidebar: #f1f5f9;
+  --vox-bg-surface: #ffffff;
+  --vox-bg-elevated: #f8fafc;
+  --vox-bg-hover: rgba(15, 23, 42, 0.06);
+  --vox-bg-active: rgba(13, 148, 136, 0.12);
+  --vox-border-subtle: #cbd5e1;
+  --vox-border-strong: #94a3b8;
+  --vox-text-primary: #0f172a;
+  --vox-text-secondary: #475569;
+  --vox-text-muted: #94a3b8;
+  --vox-accent: #0d9488;
+  --vox-accent-hover: #14b8a6;
+  --vox-accent-fg: #ffffff;
+  --vox-accent-subtle: rgba(13, 148, 136, 0.12);
+  --vox-success: #16a34a;
+  --vox-warning: #d97706;
+  --vox-danger: #dc2626;
+  --vox-info: #0284c7;
+  --vox-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --vox-shadow-md: 0 6px 16px rgba(15, 23, 42, 0.1);
+  --vox-shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.16);
+}

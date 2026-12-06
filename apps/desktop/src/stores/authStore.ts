@@ -1,0 +1,162 @@
+import { create } from "zustand";
+
+import {
+  authLogout,
+  authRestoreSession,
+  isTauriRuntime,
+  profileUpdate,
+  type ServerInfoResponse,
+  sessionsList,
+  sessionsRevoke,
+  sessionsRevokeOthers,
+  type SessionSummary,
+  type UserProfile,
+  wizardComplete,
+  wizardGetState,
+  wizardReset,
+  wizardSaveState,
+} from "../lib/ipc";
+
+interface AuthState {
+  bootstrapped: boolean;
+  wizardCompleted: boolean;
+  wizardStep: number;
+  previewBypass: boolean;
+  serverUrl: string;
+  serverInfo: ServerInfoResponse | null;
+  pendingEmail: string;
+  user: UserProfile | null;
+  sessions: SessionSummary[];
+
+  bootstrap: () => Promise<void>;
+  setWizardStep: (step: number, patch?: { serverUrl?: string; pendingEmail?: string }) => void;
+  setServerConnected: (serverUrl: string, info: ServerInfoResponse) => void;
+  setAuthenticatedUser: (serverUrl: string, user: UserProfile) => void;
+  enterPreviewMode: () => void;
+  completeWizard: () => Promise<void>;
+  reopenWizard: () => Promise<void>;
+  logout: () => Promise<void>;
+  updateMyProfile: (patch: {
+    display_name?: string;
+    status?: string;
+    custom_status?: string;
+  }) => Promise<UserProfile>;
+  refreshSessions: () => Promise<void>;
+  revokeSession: (sessionId: string) => Promise<void>;
+  revokeOtherSessions: () => Promise<string>;
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
+  bootstrapped: false,
+  wizardCompleted: false,
+  wizardStep: 1,
+  previewBypass: false,
+  serverUrl: "",
+  serverInfo: null,
+  pendingEmail: "",
+  user: null,
+  sessions: [],
+
+  bootstrap: async () => {
+    if (!isTauriRuntime()) {
+      set({ bootstrapped: true, previewBypass: true });
+      return;
+    }
+
+    try {
+      const [wizard, restored] = await Promise.all([
+        wizardGetState(),
+        authRestoreSession().catch(() => null),
+      ]);
+
+      set({
+        bootstrapped: true,
+        wizardCompleted: wizard.completed,
+        wizardStep: wizard.step,
+        serverUrl: restored?.server_url ?? wizard.server_url ?? "",
+        pendingEmail: wizard.pending_email ?? "",
+        user: restored?.user ?? null,
+      });
+    } catch {
+      set({ bootstrapped: true });
+    }
+  },
+
+  setWizardStep: (step, patch) => {
+    const nextUrl = patch?.serverUrl ?? get().serverUrl;
+    const nextEmail = patch?.pendingEmail ?? get().pendingEmail;
+    set({
+      wizardStep: step,
+      serverUrl: nextUrl,
+      pendingEmail: nextEmail,
+    });
+
+    if (isTauriRuntime()) {
+      void wizardSaveState({
+        step,
+        completed: get().wizardCompleted,
+        server_url: nextUrl || undefined,
+        pending_email: nextEmail || undefined,
+      }).catch(() => {});
+    }
+  },
+
+  setServerConnected: (serverUrl, info) => {
+    set({ serverUrl, serverInfo: info });
+    get().setWizardStep(3, { serverUrl });
+  },
+
+  setAuthenticatedUser: (serverUrl, user) => {
+    set({ serverUrl, user, previewBypass: false });
+    get().setWizardStep(4, { serverUrl, pendingEmail: "" });
+  },
+
+  enterPreviewMode: () => {
+    set({ previewBypass: true, bootstrapped: true });
+  },
+
+  completeWizard: async () => {
+    if (isTauriRuntime()) {
+      await wizardComplete();
+    }
+    set({ wizardCompleted: true, wizardStep: 7, previewBypass: false });
+  },
+
+  reopenWizard: async () => {
+    if (isTauriRuntime()) {
+      await wizardReset();
+    }
+    set({ wizardCompleted: false, wizardStep: 1, previewBypass: false });
+  },
+
+  logout: async () => {
+    if (isTauriRuntime()) {
+      await authLogout();
+    }
+    set({ user: null, sessions: [], wizardCompleted: false, wizardStep: 3 });
+  },
+
+  updateMyProfile: async (patch) => {
+    const updated = await profileUpdate(patch);
+    set({ user: updated });
+    return updated;
+  },
+
+  refreshSessions: async () => {
+    const list = await sessionsList();
+    set({ sessions: list });
+  },
+
+  revokeSession: async (sessionId) => {
+    await sessionsRevoke(sessionId);
+    set((state) => ({
+      sessions: state.sessions.filter((s) => s.id !== sessionId),
+    }));
+  },
+
+  revokeOtherSessions: async () => {
+    const res = await sessionsRevokeOthers();
+    await get().refreshSessions();
+    return res.message;
+  },
+}));

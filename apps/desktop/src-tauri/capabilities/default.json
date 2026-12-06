@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Deny-by-default baseline capability for the main Vox window",
+  "windows": ["main"],
+  "permissions": ["core:default", "global-shortcut:default", "notification:default"]
+}
