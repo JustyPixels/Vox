@@ -214,17 +214,28 @@
       <section id="self-host" class="section container">
         <div class="section-head reveal">
           <p class="eyebrow">Self-Hosted Sovereignty</p>
-          <h2>Up in 60 seconds with Docker Compose.</h2>
+          <h2>1-Command Setup for Linux &amp; Windows.</h2>
           <p>
-            <code>vox-server</code> is an Axum + PostgreSQL 17 modular monolith paired with
-            LiveKit, Coturn, and automatic Caddy TLS.
+            Run <code>setup.sh</code>, <code>setup.ps1</code>, or <code>setup.cmd</code> to
+            generate secrets, pick your network topology, and launch PostgreSQL 17, LiveKit,
+            Coturn, and Caddy automatically.
           </p>
+        </div>
+
+        <div class="mode-pills reveal" aria-label="Supported Setup Modes">
+          <span>1. Standard VPS (80 / 443)</span>
+          <span>2. Custom Port + DNS-01</span>
+          <span>3. Cloudflare Tunnel</span>
+          <span>4. Tailscale Private (*.ts.net)</span>
+          <span>5. Local Dev + Mailpit</span>
         </div>
 
         <div class="terminal-card reveal">
           <div class="terminal-bar">
             <div class="terminal-tabs">
-              <button class="term-tab active" type="button" data-term="compose">Docker Compose</button>
+              <button class="term-tab active" type="button" data-term="linux">Linux (setup.sh)</button>
+              <button class="term-tab" type="button" data-term="winps">Windows PowerShell</button>
+              <button class="term-tab" type="button" data-term="wincmd">Windows CMD</button>
               <button class="term-tab" type="button" data-term="ports">Firewall Ports</button>
               <button class="term-tab" type="button" data-term="verify">Verify Checksum</button>
             </div>

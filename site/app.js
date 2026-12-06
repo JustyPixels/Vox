@@ -47,18 +47,23 @@ const ROUTING_SCENARIOS = {
 };
 
 const TERMINAL_SNIPPETS = {
-  compose: `git clone https://github.com/JustyPixels/Vox-Server.git
+  linux: `git clone https://github.com/JustyPixels/Vox-Server.git
 cd Vox-Server/infrastructure/docker
-cp .env.example .env && chmod 600 .env
-# Generate secrets with: openssl rand -base64 32
-docker compose up -d --build
-curl -fsS https://vox.example.com/health/ready`,
-  ports: `# Open on your VPS firewall (ufw / security group)
-80, 443/tcp        # Caddy ACME TLS + HTTPS API + WSS (/ws/v1 & /livekit)
+chmod +x setup.sh && ./setup.sh
+# Interactive modes: 1) 80/443  2) Custom Port+DNS-01  3) Cloudflare Tunnel  4) Tailscale  5) Local+Mailpit`,
+  winps: `git clone https://github.com/JustyPixels/Vox-Server.git
+cd Vox-Server\\infrastructure\\docker
+.\\setup.ps1
+# Or non-interactive local test with Mailpit inbox:
+.\\setup.ps1 -Mode 5`,
+  wincmd: `git clone https://github.com/JustyPixels/Vox-Server.git
+cd Vox-Server\\infrastructure\\docker
+setup.cmd`,
+  ports: `# Open on your VPS / router firewall (varies by chosen mode)
+80, 443/tcp        # Mode 1: Caddy ACME TLS + HTTPS API + WSS (/ws/v1 & /livekit)
+8443/tcp           # Mode 2: Custom HTTPS port + DNS-01 (when ISP blocks 80/443)
 3478/tcp+udp       # Coturn STUN / TURN
-5349/tcp           # Coturn TURNS (TURN-over-TLS)
-7881/tcp           # LiveKit ICE-over-TCP fallback
-7882/udp           # LiveKit WebRTC SFU media
+7881/tcp, 7882/udp # LiveKit WebRTC SFU media
 50000-52000/udp    # Coturn dynamic relay ports`,
   verify: `# PowerShell (Windows) — Verify SHA-256 against SHA256SUMS.txt
 Get-FileHash .\\Vox_0.1.0_x64-setup.exe -Algorithm SHA256
@@ -158,7 +163,7 @@ document.querySelectorAll(".route-tab").forEach((tab) => {
 });
 
 // Terminal Tabs & Copy
-let activeTerm = "compose";
+let activeTerm = "linux";
 const terminalCode = document.getElementById("terminal-code");
 const copyBtn = document.getElementById("copy-term-btn");
 
@@ -173,7 +178,7 @@ document.querySelectorAll(".term-tab").forEach((tab) => {
   tab.addEventListener("click", () => {
     document.querySelectorAll(".term-tab").forEach((t) => t.classList.remove("active"));
     tab.classList.add("active");
-    renderTerminal(tab.dataset.term || "compose");
+    renderTerminal(tab.dataset.term || "linux");
   });
 });
 
@@ -191,7 +196,7 @@ if (copyBtn) {
   });
 }
 
-renderTerminal("compose");
+renderTerminal("linux");
 
 // Mouse-reactive backdrop + Scroll reveal
 window.addEventListener(

@@ -41,8 +41,8 @@
       <p>SQLite WAL local message cache and persistent retry outbox, <code>@tanstack/react-virtual</code> virtualized message lists, global Push-to-Talk, VAD loopback testing, and native OS notifications with DND &amp; mute rules.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>100% Self-Hostable</h3>
-      <p>Deploy the full stack on any Linux VPS with a single Docker Compose setup: <code>vox-server</code>, PostgreSQL 17, LiveKit SFU, Coturn STUN/TURN, and Caddy automatic HTTPS/WSS.</p>
+      <h3>1-Command Self-Hosted Setup</h3>
+      <p>Deploy on Linux (<code>setup.sh</code>) or Windows (<code>setup.ps1</code> / <code>setup.cmd</code>) with automated secret generation and 5 built-in modes: Standard 80/443, Custom Port + DNS-01, Cloudflare Tunnel, Tailscale, or Local + Mailpit.</p>
     </td>
   </tr>
 </table>

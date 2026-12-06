@@ -679,6 +679,23 @@ code {
   color: var(--text-muted);
 }
 
+.mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.15rem;
+}
+
+.mode-pills span {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  padding: 0.34rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--teal-bright);
+}
+
 /* Terminal */
 .terminal-card {
   background: #090d14;
