@@ -262,20 +262,52 @@ impl AuthHttpClient {
             .await
     }
 
+    pub async fn refresh_with_status(
+        &self,
+        base_url: &str,
+        refresh_token: &str,
+    ) -> Result<AuthTokensResponse, (Option<u16>, String)> {
+        let resp = self
+            .http
+            .post(format!("{base_url}/api/v1/auth/refresh"))
+            .json(&RefreshRequest {
+                refresh_token: refresh_token.to_string(),
+            })
+            .send()
+            .await
+            .map_err(|e| (None, format!("Could not reach Vox server: {e}")))?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.map_err(|e| {
+            (
+                Some(status.as_u16()),
+                format!("Failed to read server response: {e}"),
+            )
+        })?;
+        if status.is_success() {
+            serde_json::from_slice(&bytes).map_err(|e| {
+                (
+                    Some(status.as_u16()),
+                    format!("Unexpected server response format: {e}"),
+                )
+            })
+        } else if let Ok(err) = serde_json::from_slice::<ApiErrorEnvelope>(&bytes) {
+            Err((Some(status.as_u16()), err.error.message))
+        } else {
+            Err((
+                Some(status.as_u16()),
+                format!("Server returned HTTP {status}"),
+            ))
+        }
+    }
+
     pub async fn refresh(
         &self,
         base_url: &str,
         refresh_token: &str,
     ) -> Result<AuthTokensResponse, String> {
-        self.post_json(
-            base_url,
-            "/api/v1/auth/refresh",
-            &RefreshRequest {
-                refresh_token: refresh_token.to_string(),
-            },
-            None,
-        )
-        .await
+        self.refresh_with_status(base_url, refresh_token)
+            .await
+            .map_err(|(_, msg)| msg)
     }
 
     pub async fn logout(

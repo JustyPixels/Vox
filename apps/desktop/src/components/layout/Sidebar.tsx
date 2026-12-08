@@ -141,9 +141,11 @@ export function Sidebar() {
       {activeScope === "home" ? (
         <div className="flex h-12 items-center justify-between border-b border-[var(--vox-border-subtle)] px-4">
           <span className="text-sm font-semibold tracking-tight">Direct Messages</span>
-          <span className="rounded bg-[var(--vox-accent-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--vox-accent)]">
-            UI Preview
-          </span>
+          {!authUser && (
+            <span className="rounded bg-[var(--vox-accent-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--vox-accent)]">
+              UI Preview
+            </span>
+          )}
         </div>
       ) : (
         <DropdownMenu

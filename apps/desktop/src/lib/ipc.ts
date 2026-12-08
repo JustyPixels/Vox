@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface AppRuntimeInfo {
@@ -43,6 +43,7 @@ export interface AuthSessionResult {
   server_url: string;
   user: UserProfile;
   session_id: string;
+  server_info?: ServerInfoResponse | null;
 }
 
 export interface RegisterResponse {
@@ -1107,6 +1108,61 @@ export async function notificationsUpdatePreferences(
 ): Promise<NotificationPreferencesDto> {
   requireTauri();
   return invoke<NotificationPreferencesDto>("notifications_update_preferences", { prefs });
+}
+
+export async function windowRequestAttention(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("window_request_attention");
+}
+
+export interface ScreenSourceDto {
+  id: string;
+  kind: "screen" | "window" | string;
+  title: string;
+  app_name: string | null;
+  pid: number | null;
+  width: number;
+  height: number;
+  thumbnail_data_url: string | null;
+}
+
+export async function screenListSources(): Promise<ScreenSourceDto[]> {
+  requireTauri();
+  return invoke<ScreenSourceDto[]>("screen_list_sources");
+}
+
+export async function screenStartCapture(
+  params: {
+    sourceId: string;
+    width: number;
+    height: number;
+    fps: number;
+    shareAudio: boolean;
+  },
+  onVideoFrame: (frame: ArrayBuffer) => void,
+  onAudioChunk?: (pcm: ArrayBuffer) => void,
+): Promise<void> {
+  requireTauri();
+  const videoChannel = new Channel<ArrayBuffer>();
+  videoChannel.onmessage = onVideoFrame;
+  const audioChannel = new Channel<ArrayBuffer>();
+  if (params.shareAudio && onAudioChunk) {
+    audioChannel.onmessage = onAudioChunk;
+  }
+  return invoke("screen_start_capture", {
+    sourceId: params.sourceId,
+    width: params.width,
+    height: params.height,
+    fps: params.fps,
+    shareAudio: params.shareAudio,
+    onVideoFrame: videoChannel,
+    onAudioChunk: audioChannel,
+  });
+}
+
+export async function screenStopCapture(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("screen_stop_capture");
 }
 
 export async function notificationsSendOs(title: string, body: string): Promise<void> {

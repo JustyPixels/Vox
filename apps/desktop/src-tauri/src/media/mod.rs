@@ -1,7 +1,9 @@
+pub mod app_audio;
 pub mod audio;
 pub mod codec;
 pub mod dsp;
 pub mod p2p;
+pub mod screen_capture;
 
 use std::{
     collections::VecDeque,

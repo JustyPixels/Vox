@@ -19,7 +19,9 @@ use tracing_appender::non_blocking::WorkerGuard;
 use vox_protocol::UserProfile;
 
 use crate::{
-    auth_client::AuthHttpClient, gateway_client::GatewayHandle, media::NativeMediaEngine,
+    auth_client::AuthHttpClient,
+    gateway_client::GatewayHandle,
+    media::{NativeMediaEngine, screen_capture::ScreenCaptureManager},
     storage::ClientStorage,
 };
 
@@ -37,6 +39,7 @@ pub struct DesktopState {
     pub session: RwLock<Option<ActiveSession>>,
     pub gateway: RwLock<Option<GatewayHandle>>,
     pub media: Arc<NativeMediaEngine>,
+    pub screen_capture: Arc<ScreenCaptureManager>,
     _log_guard: Option<WorkerGuard>,
 }
 
@@ -86,6 +89,7 @@ pub fn run() {
                 session: RwLock::new(None),
                 gateway: RwLock::new(None),
                 media: Arc::new(NativeMediaEngine::new()),
+                screen_capture: Arc::new(ScreenCaptureManager::new()),
                 _log_guard: guard,
             });
 
@@ -222,6 +226,10 @@ pub fn run() {
             commands::notifications_get_preferences,
             commands::notifications_update_preferences,
             commands::notifications_send_os,
+            commands::window_request_attention,
+            commands::screen_list_sources,
+            commands::screen_start_capture,
+            commands::screen_stop_capture,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {

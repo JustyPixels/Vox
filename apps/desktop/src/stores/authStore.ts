@@ -31,7 +31,16 @@ interface AuthState {
   bootstrap: () => Promise<void>;
   setWizardStep: (step: number, patch?: { serverUrl?: string; pendingEmail?: string }) => void;
   setServerConnected: (serverUrl: string, info: ServerInfoResponse) => void;
-  setAuthenticatedUser: (serverUrl: string, user: UserProfile) => void;
+  setAuthenticatedUser: (
+    serverUrl: string,
+    user: UserProfile,
+    serverInfo?: ServerInfoResponse | null,
+  ) => void;
+  signInDirect: (
+    serverUrl: string,
+    user: UserProfile,
+    serverInfo?: ServerInfoResponse | null,
+  ) => Promise<void>;
   enterPreviewMode: () => void;
   completeWizard: () => Promise<void>;
   reopenWizard: () => Promise<void>;
@@ -73,7 +82,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         bootstrapped: true,
         wizardCompleted: wizard.completed,
         wizardStep: wizard.step,
+        previewBypass: false,
         serverUrl: restored?.server_url ?? wizard.server_url ?? "",
+        serverInfo: restored?.server_info ?? null,
         pendingEmail: wizard.pending_email ?? "",
         user: restored?.user ?? null,
       });
@@ -106,9 +117,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     get().setWizardStep(3, { serverUrl });
   },
 
-  setAuthenticatedUser: (serverUrl, user) => {
-    set({ serverUrl, user, previewBypass: false });
+  setAuthenticatedUser: (serverUrl, user, serverInfo) => {
+    set((s) => ({
+      serverUrl,
+      user,
+      serverInfo: serverInfo ?? s.serverInfo,
+      previewBypass: false,
+    }));
     get().setWizardStep(4, { serverUrl, pendingEmail: "" });
+  },
+
+  signInDirect: async (serverUrl, user, serverInfo) => {
+    if (isTauriRuntime()) {
+      await wizardComplete().catch(() => {});
+    }
+    set((s) => ({
+      serverUrl,
+      user,
+      serverInfo: serverInfo ?? s.serverInfo,
+      wizardCompleted: true,
+      wizardStep: 7,
+      previewBypass: false,
+      pendingEmail: "",
+    }));
   },
 
   enterPreviewMode: () => {
@@ -133,7 +164,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (isTauriRuntime()) {
       await authLogout();
     }
-    set({ user: null, sessions: [], wizardCompleted: false, wizardStep: 3 });
+    set({ user: null, sessions: [], previewBypass: false, wizardCompleted: true });
   },
 
   updateMyProfile: async (patch) => {

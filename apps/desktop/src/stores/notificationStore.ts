@@ -8,6 +8,7 @@ import {
   notificationsSendOs,
   notificationsUpdatePreferences,
 } from "../lib/ipc";
+import { playNotificationSound } from "../lib/sounds";
 
 export interface LiveNotificationItem {
   id: string;
@@ -129,25 +130,7 @@ export function evaluateNotificationRule(
 }
 
 function playNotificationChime() {
-  if (typeof window === "undefined") return;
-  const AudioCtx = window.AudioContext;
-  if (!AudioCtx) return;
-  try {
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.2);
-  } catch {
-    // Ignore autoplay or headless audio restrictions.
-  }
+  playNotificationSound();
 }
 
 interface NotificationStoreState {
@@ -245,7 +228,7 @@ export const useNotificationStore = create<NotificationStoreState>((set, get) =>
       }));
     }
 
-    if (decision.playSound) {
+    if (decision.playSound && event.t !== "CALL_INCOMING") {
       playNotificationChime();
     }
 

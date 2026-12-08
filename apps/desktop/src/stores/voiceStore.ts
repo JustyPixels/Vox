@@ -29,6 +29,7 @@ import {
   type VoiceDiagnosticsDto,
   type VoiceSettingsDto,
 } from "../lib/ipc";
+import { startNativeScreenShare, stopNativeScreenShare } from "../lib/nativeScreenShare";
 import { p2pClient } from "../lib/p2pClient";
 import {
   captureCameraStream,
@@ -101,6 +102,11 @@ interface VoiceState {
   toggleDeafen: () => Promise<void>;
   toggleCamera: () => Promise<void>;
   toggleScreenShare: () => Promise<void>;
+  startNativeScreenShareWithSelection: (selection: {
+    sourceId: string;
+    resolution: string;
+    shareAudio: boolean;
+  }) => Promise<void>;
   stopScreenShare: () => Promise<void>;
   refreshDiagnostics: () => Promise<void>;
   setAudioLevel: (level: AudioLevelEvent) => void;
@@ -215,6 +221,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   hangupCall: async () => {
     const call = get().activeCall;
+    void stopNativeScreenShare();
     p2pClient.disconnect();
     await sfuClient.disconnect().catch(() => {});
     if (!call) {
@@ -292,6 +299,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   leaveVoiceChannel: async () => {
     const sfu = get().sfuSession;
+    void stopNativeScreenShare();
     await sfuClient.disconnect().catch(() => {});
     if (sfu?.mode === "channel" && sfu.channelId) {
       await voiceLeaveChannel(sfu.channelId).catch(() => {});
@@ -477,6 +485,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
     if (!nextShare) {
       try {
+        void stopNativeScreenShare();
         if (sfuSession) {
           await sfuClient.setScreenShareEnabled(false);
           if (sfuSession.mode === "channel" && sfuSession.channelId) {
@@ -553,6 +562,58 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       set({ error: formatError(err, "Failed to publish screen share.") });
+    }
+  },
+
+  startNativeScreenShareWithSelection: async (selection) => {
+    const { sfuSession, activeCall, cameraOn, muted, deafened, settings } = get();
+    set({ error: null });
+
+    if (sfuSession && !sfuSession.canShareScreen) {
+      set({ error: "Missing SHARE_SCREEN permission in this voice channel." });
+      return;
+    }
+
+    const stream = await startNativeScreenShare({
+      sourceId: selection.sourceId,
+      resolution: selection.resolution,
+      shareAudio: selection.shareAudio,
+    });
+
+    const screenOpts = {
+      resolution: selection.resolution,
+      audio: selection.shareAudio,
+      simulcast: settings.simulcast_enabled,
+      onEnded: () => {
+        void get().stopScreenShare();
+      },
+    };
+
+    try {
+      if (sfuSession) {
+        await sfuClient.publishScreenStream(stream, screenOpts);
+        if (sfuSession.mode === "channel" && sfuSession.channelId) {
+          await voiceSetChannelMediaState(
+            sfuSession.channelId,
+            muted,
+            deafened,
+            false,
+            cameraOn,
+            true,
+          ).catch(() => {});
+        }
+      } else if (activeCall) {
+        p2pClient.setScreenStream(stream, screenOpts.onEnded);
+      }
+      if (activeCall) {
+        await callSetVideoState(activeCall.call_id, cameraOn, true).catch(() => {});
+      }
+      set({ screenSharing: true, error: null });
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      void stopNativeScreenShare();
+      set({ error: formatError(err, "Failed to publish native screen share.") });
+      throw err;
     }
   },
 
@@ -662,6 +723,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       case "CALL_ENDED": {
         const callId = event.d.call_id;
         if (get().activeCall?.call_id === callId || get().sfuSession?.callId === callId) {
+          void stopNativeScreenShare();
           p2pClient.disconnect();
           void sfuClient.disconnect().catch(() => {});
         }
@@ -753,6 +815,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   },
 
   reset: () => {
+    void stopNativeScreenShare();
     p2pClient.disconnect();
     void sfuClient.disconnect().catch(() => {});
     set({

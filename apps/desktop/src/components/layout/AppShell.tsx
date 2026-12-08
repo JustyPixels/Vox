@@ -19,9 +19,9 @@ import { useUiStore } from "../../stores/uiStore";
 import { useVoiceStore } from "../../stores/voiceStore";
 import { AddCommunityModal } from "../communities/AddCommunityModal";
 import { SettingsModal } from "../settings/SettingsModal";
-import { Button } from "../ui";
 import { ChannelHeader } from "./ChannelHeader";
 import { FriendsView } from "./FriendsView";
+import { IncomingCallModal } from "./IncomingCallModal";
 import { MemberList } from "./MemberList";
 import { MessageView } from "./MessageView";
 import { NotificationsView } from "./NotificationsView";
@@ -50,9 +50,6 @@ export function AppShell() {
   const {
     activeCall,
     sfuSession,
-    incomingInvite,
-    acceptIncomingCall,
-    rejectIncomingCall,
     handlePttState,
     loadCommunityVoiceStates,
     setAudioLevel,
@@ -274,21 +271,6 @@ export function AppShell() {
       <Sidebar />
 
       <div className="flex flex-1 flex-col min-w-0">
-        {incomingInvite && (
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--vox-accent)]/40 bg-[var(--vox-accent-subtle)] px-4 py-2 text-xs">
-            <span>
-              Incoming P2P voice call from <strong>{incomingInvite.from_display_name}</strong>
-            </span>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="primary" onClick={() => void acceptIncomingCall()}>
-                Accept
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => void rejectIncomingCall()}>
-                Decline
-              </Button>
-            </div>
-          </div>
-        )}
         <ChannelHeader />
         <div className="flex flex-1 min-h-0">
           {renderMainContent()}
@@ -296,6 +278,7 @@ export function AppShell() {
         </div>
       </div>
 
+      <IncomingCallModal />
       <SettingsModal />
       <AddCommunityModal open={addCommunityModalOpen} onOpenChange={setAddCommunityModalOpen} />
     </div>

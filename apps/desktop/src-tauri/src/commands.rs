@@ -19,7 +19,10 @@ use vox_protocol::{
     VoiceSettingsDto, WizardStepState,
 };
 
-use crate::{ActiveSession, DesktopState, gateway_client, ptt, secrets::KeyringSecretStore};
+use crate::{
+    ActiveSession, DesktopState, gateway_client, media::screen_capture::ScreenSourceDto, ptt,
+    secrets::KeyringSecretStore,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ServerProbeResult {
@@ -32,6 +35,7 @@ pub struct AuthSessionResult {
     pub server_url: String,
     pub user: UserProfile,
     pub session_id: Uuid,
+    pub server_info: Option<ServerInfoResponse>,
 }
 
 #[must_use]
@@ -157,10 +161,20 @@ async fn store_active_session(
     tokens: AuthTokensResponse,
 ) -> Result<AuthSessionResult, String> {
     KeyringSecretStore::save_refresh_token(server_url, &tokens.refresh_token)?;
+    let probed = state
+        .http
+        .probe_server(server_url)
+        .await
+        .ok()
+        .map(|(_, info)| info);
+    let server_name = probed
+        .as_ref()
+        .map(|i| i.server_name.as_str())
+        .unwrap_or(server_url);
     let user_id_str = tokens.user.id.to_string();
     let _ = state
         .storage
-        .save_server_profile(server_url, server_url, Some(&user_id_str))
+        .save_server_profile(server_url, server_name, Some(&user_id_str))
         .await;
 
     let mut guard = state.session.write().await;
@@ -174,6 +188,7 @@ async fn store_active_session(
         server_url: server_url.to_string(),
         user: tokens.user,
         session_id: tokens.session_id,
+        server_info: probed,
     })
 }
 
@@ -228,15 +243,17 @@ pub async fn auth_restore_session(
 
     match state
         .http
-        .refresh(&profile.server_url, &refresh_token)
+        .refresh_with_status(&profile.server_url, &refresh_token)
         .await
     {
         Ok(tokens) => {
             let session = store_active_session(&state, &profile.server_url, tokens).await?;
             Ok(Some(session))
         }
-        Err(_) => {
-            let _ = KeyringSecretStore::delete_refresh_token(&profile.server_url);
+        Err((status, _err)) => {
+            if matches!(status, Some(401 | 403)) {
+                let _ = KeyringSecretStore::delete_refresh_token(&profile.server_url);
+            }
             Ok(None)
         }
     }
@@ -1519,6 +1536,53 @@ pub fn notifications_send_os(
         .body(body)
         .show()
         .map_err(|e| format!("Failed showing OS notification: {e}"))
+}
+
+#[tauri::command]
+pub fn window_request_attention(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn screen_list_sources(
+    state: tauri::State<'_, DesktopState>,
+) -> Result<Vec<ScreenSourceDto>, String> {
+    state.screen_capture.list_sources()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn screen_start_capture(
+    state: tauri::State<'_, DesktopState>,
+    source_id: String,
+    width: u32,
+    height: u32,
+    fps: u32,
+    share_audio: bool,
+    on_video_frame: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+    on_audio_chunk: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    state
+        .screen_capture
+        .start_capture(
+            source_id,
+            width,
+            height,
+            fps,
+            share_audio,
+            on_video_frame,
+            on_audio_chunk,
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn screen_stop_capture(state: tauri::State<'_, DesktopState>) -> Result<(), String> {
+    state.screen_capture.stop_capture().await;
+    Ok(())
 }
 
 #[cfg(test)]
