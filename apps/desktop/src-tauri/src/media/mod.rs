@@ -7,7 +7,7 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 
@@ -76,14 +76,17 @@ impl NativeMediaEngine {
 
     pub async fn start_audio_test(&self, app: AppHandle) -> Result<(), String> {
         self.stop_audio_test().await;
+        let settings_snapshot = self.settings.read().await.clone();
         let handle = start_audio_pipeline(AudioPipelineConfig {
             app: Some(app),
             settings: Arc::clone(&self.settings),
+            settings_snapshot,
             muted: Arc::clone(&self.muted),
             deafened: Arc::clone(&self.deafened),
             ptt_active: Arc::clone(&self.ptt_active),
             loopback_enabled: true,
             playback_buffer: Arc::new(Mutex::new(VecDeque::with_capacity(48_000))),
+            output_sample_rate: Arc::new(AtomicU32::new(48_000)),
             outbound_pcmu_tx: None,
         })?;
         *self.loopback_handle.lock().await = Some(handle);

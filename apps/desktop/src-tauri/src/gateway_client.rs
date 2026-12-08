@@ -93,10 +93,12 @@ pub fn spawn_gateway(
     let ws_url = build_ws_url(&server_url)?;
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<GatewayClientFrame>(64);
+    let (voice_tx, voice_rx) = mpsc::unbounded_channel::<GatewayServerEvent>();
     let handle_for_loop = GatewayHandle {
         shutdown_tx: shutdown_tx.clone(),
         outbound_tx: outbound_tx.clone(),
     };
+    spawn_voice_event_worker(app.clone(), voice_rx, handle_for_loop.clone());
 
     tauri::async_runtime::spawn(async move {
         let mut last_seq: u64 = 0;
@@ -224,7 +226,7 @@ pub fn spawn_gateway(
                                                 GatewayServerFrame::Dispatch { seq, event } => {
                                                     awaiting_ack = false;
                                                     last_seq = last_seq.max(seq);
-                                                    dispatch_voice_event(&app, &event, &handle_for_loop);
+                                                    let _ = voice_tx.send(event.clone());
                                                     let _ = app.emit("vox://gateway-event", event);
                                                 }
                                                 GatewayServerFrame::InvalidSession { d } => {
@@ -285,86 +287,77 @@ pub fn spawn_gateway(
     })
 }
 
-fn dispatch_voice_event(app: &AppHandle, event: &GatewayServerEvent, handle: &GatewayHandle) {
-    let app = app.clone();
-    let gw = handle.clone();
-    match event {
-        GatewayServerEvent::CallAccepted { call, .. } => {
-            let call = (**call).clone();
-            tauri::async_runtime::spawn(async move {
-                let state = app.state::<DesktopState>();
-                let my_id = state.session.read().await.as_ref().map(|s| s.user.id);
-                if let Some(uid) = my_id {
-                    let _ = state
-                        .media
-                        .sync_call_session(app.clone(), &call, uid, Some(gw))
-                        .await;
+fn spawn_voice_event_worker(
+    app: AppHandle,
+    mut rx: mpsc::UnboundedReceiver<GatewayServerEvent>,
+    gw: GatewayHandle,
+) {
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = rx.recv().await {
+            let state = app.state::<DesktopState>();
+            match event {
+                GatewayServerEvent::CallAccepted { call, .. } => {
+                    let my_id = state.session.read().await.as_ref().map(|s| s.user.id);
+                    if let Some(uid) = my_id
+                        && let Err(err) = state
+                            .media
+                            .sync_call_session(app.clone(), &call, uid, Some(gw.clone()))
+                            .await
+                    {
+                        tracing::warn!(%err, "sync_call_session failed");
+                    }
                 }
-            });
+                GatewayServerEvent::CallOffer {
+                    call_id,
+                    from_user_id,
+                    sdp,
+                } => {
+                    if let Err(err) = state
+                        .media
+                        .handle_offer(call_id, from_user_id, sdp, Some(gw.clone()))
+                        .await
+                    {
+                        tracing::warn!(%err, %call_id, "handle_offer failed");
+                    }
+                }
+                GatewayServerEvent::CallAnswer {
+                    call_id,
+                    from_user_id,
+                    sdp,
+                } => {
+                    if let Err(err) = state.media.handle_answer(call_id, from_user_id, sdp).await {
+                        tracing::warn!(%err, %call_id, "handle_answer failed");
+                    }
+                }
+                GatewayServerEvent::CallIceCandidate {
+                    call_id,
+                    from_user_id,
+                    candidate,
+                    sdp_mid,
+                    sdp_mline_index,
+                } => {
+                    if let Err(err) = state
+                        .media
+                        .handle_ice_candidate(
+                            call_id,
+                            from_user_id,
+                            candidate,
+                            sdp_mid,
+                            sdp_mline_index,
+                        )
+                        .await
+                    {
+                        tracing::warn!(%err, %call_id, "handle_ice_candidate failed");
+                    }
+                }
+                GatewayServerEvent::CallEnded { .. }
+                | GatewayServerEvent::CallUpgradeRequired { .. } => {
+                    state.media.stop_all().await;
+                }
+                _ => {}
+            }
         }
-        GatewayServerEvent::CallOffer {
-            call_id,
-            from_user_id,
-            sdp,
-        } => {
-            let call_id = *call_id;
-            let from_user_id = *from_user_id;
-            let sdp = sdp.clone();
-            tauri::async_runtime::spawn(async move {
-                let state = app.state::<DesktopState>();
-                let _ = state
-                    .media
-                    .handle_offer(call_id, from_user_id, sdp, Some(gw))
-                    .await;
-            });
-        }
-        GatewayServerEvent::CallAnswer {
-            call_id,
-            from_user_id,
-            sdp,
-        } => {
-            let call_id = *call_id;
-            let from_user_id = *from_user_id;
-            let sdp = sdp.clone();
-            tauri::async_runtime::spawn(async move {
-                let state = app.state::<DesktopState>();
-                let _ = state.media.handle_answer(call_id, from_user_id, sdp).await;
-            });
-        }
-        GatewayServerEvent::CallIceCandidate {
-            call_id,
-            from_user_id,
-            candidate,
-            sdp_mid,
-            sdp_mline_index,
-        } => {
-            let call_id = *call_id;
-            let from_user_id = *from_user_id;
-            let candidate = candidate.clone();
-            let sdp_mid = sdp_mid.clone();
-            let sdp_mline_index = *sdp_mline_index;
-            tauri::async_runtime::spawn(async move {
-                let state = app.state::<DesktopState>();
-                let _ = state
-                    .media
-                    .handle_ice_candidate(
-                        call_id,
-                        from_user_id,
-                        candidate,
-                        sdp_mid,
-                        sdp_mline_index,
-                    )
-                    .await;
-            });
-        }
-        GatewayServerEvent::CallEnded { .. } | GatewayServerEvent::CallUpgradeRequired { .. } => {
-            tauri::async_runtime::spawn(async move {
-                let state = app.state::<DesktopState>();
-                state.media.stop_all().await;
-            });
-        }
-        _ => {}
-    }
+    });
 }
 
 #[cfg(test)]

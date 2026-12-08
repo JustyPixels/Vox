@@ -13,11 +13,21 @@ function VideoTile({ info }: { info: SfuVideoTrackInfo }) {
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    info.track.attach(el);
-    return () => {
-      info.track.detach(el);
-    };
-  }, [info.track]);
+    if (info.track) {
+      const attached = info.track;
+      attached.attach(el);
+      return () => {
+        attached.detach(el);
+      };
+    }
+    if (info.mediaStreamTrack) {
+      el.srcObject = new MediaStream([info.mediaStreamTrack]);
+      return () => {
+        el.srcObject = null;
+      };
+    }
+    return undefined;
+  }, [info.track, info.mediaStreamTrack]);
 
   const isScreen = info.source === "screen_share";
 
@@ -75,6 +85,8 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
     screenSharing: liveScreenSharing,
     diagnostics,
     upgradeNotice,
+    error: voiceError,
+    clearError,
     setParticipantVolume,
     toggleMute: toggleLiveMute,
     toggleDeafen: toggleLiveDeafen,
@@ -108,6 +120,22 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
             </span>
           </div>
         </div>
+
+        {voiceError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-[var(--vox-radius-md)] border border-[var(--vox-danger)]/40 bg-[var(--vox-danger)]/10 px-3.5 py-2 text-xs text-[var(--vox-danger)]"
+          >
+            <span>{voiceError}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="underline hover:opacity-80 shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {upgradeNotice && (
           <div className="rounded-[var(--vox-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-300">
@@ -224,9 +252,49 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
           </div>
         </div>
 
+        {voiceError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-[var(--vox-radius-md)] border border-[var(--vox-danger)]/40 bg-[var(--vox-danger)]/10 px-3.5 py-2 text-xs text-[var(--vox-danger)]"
+          >
+            <span>{voiceError}</span>
+            <button
+              type="button"
+              onClick={clearError}
+              className="underline hover:opacity-80 shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {upgradeNotice && (
           <div className="rounded-[var(--vox-radius-md)] border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-300">
             {upgradeNotice}
+          </div>
+        )}
+
+        {liveScreenSharing && (
+          <div className="flex items-center justify-between gap-3 rounded-[var(--vox-radius-md)] border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs text-emerald-200">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Monitor className="h-4 w-4 text-emerald-400" />
+              You are sharing your screen
+            </span>
+            <button
+              type="button"
+              onClick={() => void stopScreenShare()}
+              className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-500 transition-colors"
+            >
+              Stop Sharing
+            </button>
+          </div>
+        )}
+
+        {videoTracks.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 max-w-5xl mx-auto w-full">
+            {videoTracks.map((vt) => (
+              <VideoTile key={vt.key} info={vt} />
+            ))}
           </div>
         )}
 

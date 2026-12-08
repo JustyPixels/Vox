@@ -132,4 +132,41 @@ describe("OnboardingWizard (Phase 4)", () => {
     render(<OnboardingWizard />);
     expect(screen.getByText("Privacy & System Permissions")).toBeInTheDocument();
   });
+
+  it("displays plain string Tauri invoke errors verbatim on registration failure", async () => {
+    useAuthStore.setState({
+      wizardStep: 3,
+      serverUrl: "https://vox.example.com",
+      serverInfo: {
+        server_name: "Test Vox Server",
+        api_version: "v1",
+        protocol_version: 1,
+        min_client_version: "0.1.0",
+        phase: "phase-13",
+        registration_enabled: true,
+        sfu_enabled: true,
+        p2p_allowed: true,
+      },
+    });
+
+    vi.spyOn(ipc, "authRegister").mockRejectedValue(
+      "Too many requests. Please try again in 120 seconds.",
+    );
+
+    render(<OnboardingWizard />);
+    fireEvent.change(screen.getByLabelText("Email Address"), {
+      target: { value: "friend@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "friend_01" } });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse-battery-staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /send verification code/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Too many requests. Please try again in 120 seconds.",
+      );
+    });
+  });
 });

@@ -11,6 +11,7 @@ import {
   communitiesUpdate,
   type CommunityDetails,
   type CommunitySummary,
+  formatError,
   type InviteDto,
   invitesCreate,
   invitesJoin,
@@ -74,7 +75,7 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       set({ communities: list, loading: false });
       return list;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load communities.";
+      const msg = formatError(err, "Failed to load communities.");
       set({ loading: false, error: msg });
       throw err;
     }

@@ -72,6 +72,22 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function formatError(err: unknown, fallback = "An unexpected error occurred."): string {
+  if (typeof err === "string") {
+    const trimmed = err.trim();
+    return trimmed.length > 0 ? trimmed : fallback;
+  }
+  if (err instanceof Error) {
+    const trimmed = err.message.trim();
+    return trimmed.length > 0 ? trimmed : fallback;
+  }
+  if (err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string") {
+    const trimmed = (err as { message: string }).message.trim();
+    return trimmed.length > 0 ? trimmed : fallback;
+  }
+  return fallback;
+}
+
 function requireTauri(): void {
   if (!isTauriRuntime()) {
     throw new Error("Tauri IPC is unavailable outside the Vox desktop window.");

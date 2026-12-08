@@ -8,6 +8,7 @@ import {
   callSetMute,
   callSetVideoState,
   callStart,
+  formatError,
   voiceGetDiagnostics,
   voiceGetSettings,
   voiceJoinChannel,
@@ -28,7 +29,14 @@ import {
   type VoiceDiagnosticsDto,
   type VoiceSettingsDto,
 } from "../lib/ipc";
-import { sfuClient, type SfuVideoTrackInfo } from "../lib/sfuClient";
+import {
+  captureCameraStream,
+  captureScreenStream,
+  isUserCancelledCapture,
+  sfuClient,
+  type SfuVideoTrackInfo,
+} from "../lib/sfuClient";
+import { useAuthStore } from "./authStore";
 
 export interface IncomingCallInvite {
   call: CallSessionDto;
@@ -97,6 +105,7 @@ interface VoiceState {
   refreshDiagnostics: () => Promise<void>;
   setAudioLevel: (level: AudioLevelEvent) => void;
   setDiagnostics: (diag: VoiceDiagnosticsDto) => void;
+  clearError: () => void;
   applyGatewayEvent: (event: GatewayServerEvent, myUserId?: string) => void;
   reset: () => void;
 }
@@ -206,9 +215,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   hangupCall: async () => {
     const call = get().activeCall;
-    if (get().sfuSession?.mode === "call") {
-      await sfuClient.disconnect().catch(() => {});
-    }
+    await sfuClient.disconnect().catch(() => {});
     if (!call) {
       set({
         sfuSession: null,
@@ -278,6 +285,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
             ? { sfuSession: null, videoTracks: [], cameraOn: false, screenSharing: false }
             : s,
         ),
+      onError: (msg) => set({ error: msg }),
     });
   },
 
@@ -370,61 +378,195 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   toggleCamera: async () => {
     const { sfuSession, activeCall, cameraOn, screenSharing, muted, deafened, settings } = get();
     const nextCamera = !cameraOn;
-    if (sfuSession) {
-      if (nextCamera && !sfuSession.canPublishVideo) {
-        set({ error: "Missing USE_CAMERA permission in this voice channel." });
-        return;
+    set({ error: null });
+
+    if (!nextCamera) {
+      try {
+        if (sfuSession) {
+          await sfuClient.setCameraEnabled(false);
+          if (sfuSession.mode === "channel" && sfuSession.channelId) {
+            await voiceSetChannelMediaState(
+              sfuSession.channelId,
+              muted,
+              deafened,
+              false,
+              false,
+              screenSharing,
+            ).catch(() => {});
+          }
+        } else {
+          sfuClient.clearPendingLocalCamera();
+        }
+        if (activeCall) {
+          await callSetVideoState(activeCall.call_id, false, screenSharing).catch(() => {});
+        }
+        set({ cameraOn: false, error: null });
+      } catch (err) {
+        set({ error: formatError(err, "Failed to turn off camera.") });
       }
-      await sfuClient.setCameraEnabled(nextCamera, {
+      return;
+    }
+
+    if (sfuSession && !sfuSession.canPublishVideo) {
+      set({ error: "Missing USE_CAMERA permission in this voice channel." });
+      return;
+    }
+
+    // Capture synchronously inside user click gesture before any IPC/network await
+    let stream: MediaStream;
+    try {
+      stream = await captureCameraStream({
         deviceId: settings.camera_device,
         resolution: settings.camera_resolution,
         simulcast: settings.simulcast_enabled,
       });
-      if (sfuSession.mode === "channel" && sfuSession.channelId) {
-        await voiceSetChannelMediaState(
-          sfuSession.channelId,
-          muted,
-          deafened,
-          false,
-          nextCamera,
-          screenSharing,
-        ).catch(() => {});
+    } catch (err) {
+      set({ error: formatError(err, "Could not access camera device.") });
+      return;
+    }
+
+    try {
+      if (sfuSession) {
+        await sfuClient.publishCameraStream(stream, {
+          deviceId: settings.camera_device,
+          resolution: settings.camera_resolution,
+          simulcast: settings.simulcast_enabled,
+        });
+        if (sfuSession.mode === "channel" && sfuSession.channelId) {
+          await voiceSetChannelMediaState(
+            sfuSession.channelId,
+            muted,
+            deafened,
+            false,
+            true,
+            screenSharing,
+          ).catch(() => {});
+        }
+      } else if (activeCall) {
+        const sfuEnabled = useAuthStore.getState().serverInfo?.sfu_enabled ?? true;
+        if (!sfuEnabled) {
+          stream.getTracks().forEach((t) => t.stop());
+          set({
+            error: "Video calls require LiveKit SFU to be configured on this Vox server.",
+          });
+          return;
+        }
+        sfuClient.setPendingLocalCamera(stream, {
+          deviceId: settings.camera_device,
+          resolution: settings.camera_resolution,
+          simulcast: settings.simulcast_enabled,
+        });
+        set({
+          videoTracks: sfuClient["videoTracks"]
+            ? Array.from(sfuClient["videoTracks"].values())
+            : get().videoTracks,
+        });
       }
+      if (activeCall) {
+        await callSetVideoState(activeCall.call_id, true, screenSharing).catch(() => {});
+      }
+      set({ cameraOn: true, error: null });
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      set({ error: formatError(err, "Failed to start camera.") });
     }
-    if (activeCall) {
-      await callSetVideoState(activeCall.call_id, nextCamera, screenSharing).catch(() => {});
-    }
-    set({ cameraOn: nextCamera, error: null });
   },
 
   toggleScreenShare: async () => {
     const { sfuSession, activeCall, cameraOn, screenSharing, muted, deafened, settings } = get();
     const nextShare = !screenSharing;
-    if (sfuSession) {
-      if (nextShare && !sfuSession.canShareScreen) {
-        set({ error: "Missing SHARE_SCREEN permission in this voice channel." });
+    set({ error: null });
+
+    if (!nextShare) {
+      try {
+        if (sfuSession) {
+          await sfuClient.setScreenShareEnabled(false);
+          if (sfuSession.mode === "channel" && sfuSession.channelId) {
+            await voiceSetChannelMediaState(
+              sfuSession.channelId,
+              muted,
+              deafened,
+              false,
+              cameraOn,
+              false,
+            ).catch(() => {});
+          }
+        } else {
+          sfuClient.clearPendingLocalScreen();
+        }
+        if (activeCall) {
+          await callSetVideoState(activeCall.call_id, cameraOn, false).catch(() => {});
+        }
+        set({ screenSharing: false, error: null });
+      } catch (err) {
+        set({ error: formatError(err, "Failed to stop screen sharing.") });
+      }
+      return;
+    }
+
+    if (sfuSession && !sfuSession.canShareScreen) {
+      set({ error: "Missing SHARE_SCREEN permission in this voice channel." });
+      return;
+    }
+
+    const screenOpts = {
+      resolution: settings.screen_resolution,
+      audio: settings.screen_share_audio,
+      simulcast: settings.simulcast_enabled,
+      onEnded: () => {
+        void get().stopScreenShare();
+      },
+    };
+
+    // Call getDisplayMedia synchronously inside user click gesture so picker opens reliably
+    let stream: MediaStream;
+    try {
+      stream = await captureScreenStream(screenOpts);
+    } catch (err) {
+      if (isUserCancelledCapture(err)) {
         return;
       }
-      await sfuClient.setScreenShareEnabled(nextShare, {
-        resolution: settings.screen_resolution,
-        audio: settings.screen_share_audio,
-        simulcast: settings.simulcast_enabled,
-      });
-      if (sfuSession.mode === "channel" && sfuSession.channelId) {
-        await voiceSetChannelMediaState(
-          sfuSession.channelId,
-          muted,
-          deafened,
-          false,
-          cameraOn,
-          nextShare,
-        ).catch(() => {});
+      set({ error: formatError(err, "Failed to start screen share.") });
+      return;
+    }
+
+    try {
+      if (sfuSession) {
+        await sfuClient.publishScreenStream(stream, screenOpts);
+        if (sfuSession.mode === "channel" && sfuSession.channelId) {
+          await voiceSetChannelMediaState(
+            sfuSession.channelId,
+            muted,
+            deafened,
+            false,
+            cameraOn,
+            true,
+          ).catch(() => {});
+        }
+      } else if (activeCall) {
+        const sfuEnabled = useAuthStore.getState().serverInfo?.sfu_enabled ?? true;
+        if (!sfuEnabled) {
+          stream.getTracks().forEach((t) => t.stop());
+          set({
+            error: "Screen sharing requires LiveKit SFU to be configured on this Vox server.",
+          });
+          return;
+        }
+        sfuClient.setPendingLocalScreen(stream, screenOpts);
+        set({
+          videoTracks: sfuClient["videoTracks"]
+            ? Array.from(sfuClient["videoTracks"].values())
+            : get().videoTracks,
+        });
       }
+      if (activeCall) {
+        await callSetVideoState(activeCall.call_id, cameraOn, true).catch(() => {});
+      }
+      set({ screenSharing: true, error: null });
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      set({ error: formatError(err, "Failed to publish screen share.") });
     }
-    if (activeCall) {
-      await callSetVideoState(activeCall.call_id, cameraOn, nextShare).catch(() => {});
-    }
-    set({ screenSharing: nextShare, error: null });
   },
 
   stopScreenShare: async () => {
@@ -443,6 +585,10 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   setDiagnostics: (diagnostics) => {
     set({ diagnostics });
+  },
+
+  clearError: () => {
+    set({ error: null });
   },
 
   applyGatewayEvent: (event, myUserId) => {
@@ -495,18 +641,21 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       case "CALL_REJECTED":
       case "CALL_ENDED": {
         const callId = event.d.call_id;
-        if (get().sfuSession?.callId === callId) {
+        if (get().activeCall?.call_id === callId || get().sfuSession?.callId === callId) {
           void sfuClient.disconnect().catch(() => {});
         }
-        set((s) => ({
-          activeCall: s.activeCall?.call_id === callId ? null : s.activeCall,
-          incomingInvite: s.incomingInvite?.call.call_id === callId ? null : s.incomingInvite,
-          sfuSession: s.sfuSession?.callId === callId ? null : s.sfuSession,
-          videoTracks: s.sfuSession?.callId === callId ? [] : s.videoTracks,
-          cameraOn: s.sfuSession?.callId === callId ? false : s.cameraOn,
-          screenSharing: s.sfuSession?.callId === callId ? false : s.screenSharing,
-          diagnostics: s.activeCall?.call_id === callId ? null : s.diagnostics,
-        }));
+        set((s) => {
+          const isThisCall = s.activeCall?.call_id === callId || s.sfuSession?.callId === callId;
+          return {
+            activeCall: s.activeCall?.call_id === callId ? null : s.activeCall,
+            incomingInvite: s.incomingInvite?.call.call_id === callId ? null : s.incomingInvite,
+            sfuSession: s.sfuSession?.callId === callId ? null : s.sfuSession,
+            videoTracks: isThisCall ? [] : s.videoTracks,
+            cameraOn: isThisCall ? false : s.cameraOn,
+            screenSharing: isThisCall ? false : s.screenSharing,
+            diagnostics: s.activeCall?.call_id === callId ? null : s.diagnostics,
+          };
+        });
         break;
       }
       case "CALL_UPGRADE_REQUIRED": {
@@ -542,9 +691,10 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
             onVideoTracksChanged: (videoTracks) => set({ videoTracks }),
             onConnectionState: (connectionState) =>
               set((s) => (s.sfuSession ? { sfuSession: { ...s.sfuSession, connectionState } } : s)),
+            onError: (msg) => set({ error: msg }),
           })
           .then(() => voiceTeardownP2p())
-          .catch((e) => set({ error: String(e) }));
+          .catch((e) => set({ error: formatError(e, "Failed to connect to LiveKit SFU.") }));
         break;
       }
       case "VOICE_CHANNEL_STATE": {

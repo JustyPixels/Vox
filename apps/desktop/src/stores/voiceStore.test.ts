@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as ipc from "../lib/ipc";
+import * as sfuClientMod from "../lib/sfuClient";
+import { useAuthStore } from "./authStore";
 import { useVoiceStore } from "./voiceStore";
 
 describe("voiceStore", () => {
@@ -137,5 +140,84 @@ describe("voiceStore", () => {
     );
     expect(useVoiceStore.getState().sfuSession?.roomName).toBe("call_call-2");
     expect(useVoiceStore.getState().sfuSession?.mode).toBe("call");
+  });
+
+  it("captures screen share and triggers SFU upgrade in a 2-person P2P DM call", async () => {
+    vi.restoreAllMocks();
+    useAuthStore.setState({
+      serverInfo: {
+        server_name: "Test Vox",
+        api_version: "v1",
+        protocol_version: 1,
+        min_client_version: "0.1.0",
+        phase: "phase-13",
+        registration_enabled: true,
+        sfu_enabled: true,
+        p2p_allowed: true,
+      },
+    });
+
+    useVoiceStore.setState({
+      activeCall: {
+        call_id: "call-dm-1",
+        channel_id: "dm-1",
+        initiator_id: "user-1",
+        topology: "p2p",
+        participants: [],
+        max_p2p_participants: 3,
+        created_at: "2026-12-08T00:00:00Z",
+      },
+    });
+
+    const stopTrack = vi.fn();
+    const fakeTrack = {
+      stop: stopTrack,
+      addEventListener: vi.fn(),
+    } as unknown as MediaStreamTrack;
+    const fakeStream = {
+      getVideoTracks: () => [fakeTrack],
+      getAudioTracks: () => [],
+      getTracks: () => [fakeTrack],
+    } as unknown as MediaStream;
+
+    vi.spyOn(sfuClientMod, "captureScreenStream").mockResolvedValue(fakeStream);
+    const setPendingSpy = vi.spyOn(sfuClientMod.sfuClient, "setPendingLocalScreen");
+    const callSetVideoSpy = vi.spyOn(ipc, "callSetVideoState").mockResolvedValue();
+
+    await useVoiceStore.getState().toggleScreenShare();
+
+    expect(setPendingSpy).toHaveBeenCalledWith(fakeStream, expect.any(Object));
+    expect(callSetVideoSpy).toHaveBeenCalledWith("call-dm-1", false, true);
+    expect(useVoiceStore.getState().screenSharing).toBe(true);
+    expect(useVoiceStore.getState().error).toBeNull();
+    expect(useVoiceStore.getState().videoTracks).toHaveLength(1);
+
+    await useVoiceStore.getState().toggleScreenShare();
+    expect(stopTrack).toHaveBeenCalled();
+    expect(useVoiceStore.getState().screenSharing).toBe(false);
+  });
+
+  it("surfaces camera capture errors visibly without enabling cameraOn", async () => {
+    vi.restoreAllMocks();
+    useVoiceStore.setState({
+      activeCall: {
+        call_id: "call-dm-2",
+        channel_id: "dm-2",
+        initiator_id: "user-1",
+        topology: "p2p",
+        participants: [],
+        max_p2p_participants: 3,
+        created_at: "2026-12-08T00:00:00Z",
+      },
+    });
+
+    vi.spyOn(sfuClientMod, "captureCameraStream").mockRejectedValue(
+      new Error("Requested device not found"),
+    );
+
+    await useVoiceStore.getState().toggleCamera();
+
+    expect(useVoiceStore.getState().cameraOn).toBe(false);
+    expect(useVoiceStore.getState().error).toBe("Requested device not found");
   });
 });

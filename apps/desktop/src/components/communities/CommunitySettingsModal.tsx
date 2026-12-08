@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Copy, Hash, Plus, Shield, Trash2, UserMinus, Users, Volume2 } from "lucide-react";
 
 import { cn } from "../../lib/cn";
-import { type CommunityDetails, hasPermission, VOX_PERMISSIONS } from "../../lib/ipc";
+import { type CommunityDetails, formatError, hasPermission, VOX_PERMISSIONS } from "../../lib/ipc";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -80,7 +80,7 @@ export function CommunitySettingsModal({
     try {
       await updateCommunity(details.community.id, { name, description: desc });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed.");
+      setError(formatError(err, "Update failed."));
     }
   };
 
@@ -91,7 +91,7 @@ export function CommunitySettingsModal({
       await createChannel(details.community.id, newChannelName, newChannelKind);
       setNewChannelName("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Channel creation failed.");
+      setError(formatError(err, "Channel creation failed."));
     }
   };
 
@@ -102,7 +102,7 @@ export function CommunitySettingsModal({
       await createRole(details.community.id, newRoleName, newRolePerms);
       setNewRoleName("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Role creation failed.");
+      setError(formatError(err, "Role creation failed."));
     }
   };
 

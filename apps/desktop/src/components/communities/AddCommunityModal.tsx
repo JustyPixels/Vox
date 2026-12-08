@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 
 import { cn } from "../../lib/cn";
+import { formatError } from "../../lib/ipc";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -39,7 +40,7 @@ export function AddCommunityModal({
       setDescription("");
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create community.");
+      setError(formatError(err, "Failed to create community."));
     } finally {
       setBusy(false);
     }
@@ -58,7 +59,7 @@ export function AddCommunityModal({
       setInviteCode("");
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to join community.");
+      setError(formatError(err, "Failed to join community."));
     } finally {
       setBusy(false);
     }

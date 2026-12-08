@@ -20,6 +20,7 @@ import {
   authResendVerification,
   authResetPassword,
   authVerifyEmail,
+  formatError,
 } from "../../lib/ipc";
 import { useAuthStore } from "../../stores/authStore";
 import { VoxLogo } from "../VoxLogo";
@@ -67,7 +68,7 @@ export function OnboardingWizard() {
       const result = await authProbeServer(urlInput);
       setServerConnected(result.server_url, result.info);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect to Vox server.");
+      setError(formatError(err, "Failed to connect to Vox server."));
     } finally {
       setBusy(false);
     }
@@ -84,7 +85,7 @@ export function OnboardingWizard() {
       setWizardStep(3, { pendingEmail: email });
       setAccountMode("verify");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registration failed.");
+      setError(formatError(err, "Registration failed."));
     } finally {
       setBusy(false);
     }
@@ -100,7 +101,7 @@ export function OnboardingWizard() {
       setDisplayName(res.user.display_name);
       setAuthenticatedUser(res.server_url, res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Verification failed.");
+      setError(formatError(err, "Verification failed."));
     } finally {
       setBusy(false);
     }
@@ -114,7 +115,7 @@ export function OnboardingWizard() {
       const res = await authResendVerification(serverUrl, email);
       setNotice(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resend code.");
+      setError(formatError(err, "Failed to resend code."));
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ export function OnboardingWizard() {
       setDisplayName(res.user.display_name);
       setAuthenticatedUser(res.server_url, res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed.");
+      setError(formatError(err, "Login failed."));
     } finally {
       setBusy(false);
     }
@@ -146,7 +147,7 @@ export function OnboardingWizard() {
       setNotice(res.message);
       setAccountMode("reset");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed.");
+      setError(formatError(err, "Request failed."));
     } finally {
       setBusy(false);
     }
@@ -166,7 +167,7 @@ export function OnboardingWizard() {
       setNotice(res.message);
       setAccountMode("login");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Password reset failed.");
+      setError(formatError(err, "Password reset failed."));
     } finally {
       setBusy(false);
     }
@@ -185,7 +186,7 @@ export function OnboardingWizard() {
       }
       setWizardStep(5);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile.");
+      setError(formatError(err, "Failed to save profile."));
     } finally {
       setBusy(false);
     }
@@ -404,16 +405,28 @@ export function OnboardingWizard() {
                   required
                 />
                 <div className="flex items-center justify-between pt-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setError(null);
-                      setAccountMode("forgot");
-                    }}
-                  >
-                    Forgot Password?
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setError(null);
+                        setAccountMode("forgot");
+                      }}
+                    >
+                      Forgot Password?
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setError(null);
+                        setAccountMode("verify");
+                      }}
+                    >
+                      Verify existing code
+                    </Button>
+                  </div>
                   <Button type="submit" variant="primary" loading={busy}>
                     Log In
                   </Button>

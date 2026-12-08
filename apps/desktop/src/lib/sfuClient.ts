@@ -14,7 +14,8 @@ export interface SfuVideoTrackInfo {
   participantName: string;
   source: "camera" | "screen_share";
   isLocal: boolean;
-  track: LocalTrack | RemoteTrack;
+  track?: LocalTrack | RemoteTrack;
+  mediaStreamTrack?: MediaStreamTrack;
 }
 
 export interface SfuConnectOptions {
@@ -25,6 +26,20 @@ export interface SfuConnectOptions {
   onVideoTracksChanged?: (tracks: SfuVideoTrackInfo[]) => void;
   onConnectionState?: (state: string) => void;
   onDisconnected?: () => void;
+  onError?: (message: string) => void;
+}
+
+export interface CameraCaptureOptions {
+  deviceId?: string | null;
+  resolution?: string;
+  simulcast?: boolean;
+}
+
+export interface ScreenCaptureOptions {
+  resolution?: string;
+  audio?: boolean;
+  simulcast?: boolean;
+  onEnded?: () => void;
 }
 
 function mapVideoPreset(resolution: string): VideoResolution {
@@ -41,6 +56,77 @@ function mapVideoPreset(resolution: string): VideoResolution {
   }
 }
 
+function requireMediaDevices(): MediaDevices {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+    throw new Error("Media devices API is unavailable in this window.");
+  }
+  return navigator.mediaDevices;
+}
+
+export async function captureCameraStream(opts?: CameraCaptureOptions): Promise<MediaStream> {
+  const md = requireMediaDevices();
+  if (!md.getUserMedia) {
+    throw new Error("Camera capture (getUserMedia) is unavailable.");
+  }
+  const preset = mapVideoPreset(opts?.resolution ?? "720p30");
+  const videoConstraints: MediaTrackConstraints = {
+    width: { ideal: preset.width },
+    height: { ideal: preset.height },
+    frameRate: { ideal: preset.frameRate ?? 30 },
+    ...(opts?.deviceId ? { deviceId: { exact: opts.deviceId } } : {}),
+  };
+
+  try {
+    return await md.getUserMedia({ video: videoConstraints, audio: false });
+  } catch (err) {
+    const name = err instanceof DOMException ? err.name : "";
+    if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
+      return await md.getUserMedia({ video: true, audio: false });
+    }
+    throw err;
+  }
+}
+
+export async function captureScreenStream(opts?: ScreenCaptureOptions): Promise<MediaStream> {
+  const md = requireMediaDevices();
+  if (!md.getDisplayMedia) {
+    throw new Error("Screen sharing (getDisplayMedia) is unavailable in this runtime.");
+  }
+  const preset = mapVideoPreset(opts?.resolution ?? "1080p30");
+  const videoConstraints: MediaTrackConstraints = {
+    width: { ideal: preset.width },
+    height: { ideal: preset.height },
+    frameRate: { ideal: preset.frameRate ?? 30 },
+  };
+
+  try {
+    return await md.getDisplayMedia({
+      video: videoConstraints,
+      audio: opts?.audio ?? true,
+    });
+  } catch (err) {
+    const name = err instanceof DOMException ? err.name : "";
+    if (name === "AbortError" || name === "NotAllowedError") {
+      throw err;
+    }
+    if (opts?.audio ?? true) {
+      return await md.getDisplayMedia({ video: true, audio: false });
+    }
+    throw err;
+  }
+}
+
+export function isUserCancelledCapture(err: unknown): boolean {
+  if (err instanceof DOMException) {
+    return err.name === "AbortError" || err.name === "NotAllowedError";
+  }
+  if (err && typeof err === "object" && "name" in err) {
+    const name = String((err as { name: unknown }).name);
+    return name === "AbortError" || name === "NotAllowedError";
+  }
+  return false;
+}
+
 class LiveKitSfuClient {
   private room: Room | null = null;
   private audioElements = new Map<string, HTMLAudioElement>();
@@ -49,8 +135,13 @@ class LiveKitSfuClient {
   private onVideoTracksChanged?: (tracks: SfuVideoTrackInfo[]) => void;
   private deafened = false;
 
+  private pendingCamera: { stream: MediaStream; opts?: CameraCaptureOptions } | null = null;
+  private pendingScreen: { stream: MediaStream; opts?: ScreenCaptureOptions } | null = null;
+  private activeCameraStream: MediaStream | null = null;
+  private activeScreenStream: MediaStream | null = null;
+
   async connect(url: string, token: string, opts: SfuConnectOptions): Promise<void> {
-    await this.disconnect();
+    await this.disconnect(false);
     this.deafened = opts.deafened;
     this.onVideoTracksChanged = opts.onVideoTracksChanged;
 
@@ -139,7 +230,7 @@ class LiveKitSfuClient {
     });
 
     room.on(RoomEvent.Disconnected, () => {
-      this.cleanupAllMedia();
+      this.cleanupAllMedia(true);
       opts.onDisconnected?.();
     });
 
@@ -147,7 +238,135 @@ class LiveKitSfuClient {
     this.room = room;
 
     if (opts.canPublish && !opts.muted && !opts.deafened) {
-      await room.localParticipant.setMicrophoneEnabled(true);
+      try {
+        await room.localParticipant.setMicrophoneEnabled(true);
+      } catch (err) {
+        opts.onError?.(
+          err instanceof Error ? `Microphone failed: ${err.message}` : "Failed to enable microphone.",
+        );
+      }
+    }
+
+    if (this.pendingCamera) {
+      const pending = this.pendingCamera;
+      this.pendingCamera = null;
+      await this.publishCameraStream(pending.stream, pending.opts).catch((err) => {
+        opts.onError?.(err instanceof Error ? err.message : "Failed to publish camera.");
+      });
+    }
+
+    if (this.pendingScreen) {
+      const pending = this.pendingScreen;
+      this.pendingScreen = null;
+      await this.publishScreenStream(pending.stream, pending.opts).catch((err) => {
+        opts.onError?.(err instanceof Error ? err.message : "Failed to publish screen share.");
+      });
+    }
+  }
+
+  setPendingLocalCamera(stream: MediaStream, opts?: CameraCaptureOptions): void {
+    this.clearPendingLocalCamera();
+    this.pendingCamera = { stream, opts };
+    const videoTrack = stream.getVideoTracks()[0];
+    if (videoTrack) {
+      this.videoTracks.set("local:camera", {
+        key: "local:camera",
+        participantIdentity: "local",
+        participantName: "You",
+        source: "camera",
+        isLocal: true,
+        mediaStreamTrack: videoTrack,
+      });
+      this.emitVideoTracks();
+    }
+  }
+
+  clearPendingLocalCamera(): void {
+    if (this.pendingCamera) {
+      this.pendingCamera.stream.getTracks().forEach((t) => t.stop());
+      this.pendingCamera = null;
+    }
+    if (this.videoTracks.get("local:camera")?.mediaStreamTrack) {
+      this.videoTracks.delete("local:camera");
+      this.emitVideoTracks();
+    }
+  }
+
+  setPendingLocalScreen(stream: MediaStream, opts?: ScreenCaptureOptions): void {
+    this.clearPendingLocalScreen();
+    this.pendingScreen = { stream, opts };
+    const videoTrack = stream.getVideoTracks()[0];
+    if (videoTrack) {
+      if (opts?.onEnded) {
+        videoTrack.addEventListener("ended", () => opts.onEnded?.(), { once: true });
+      }
+      this.videoTracks.set("local:screen_share", {
+        key: "local:screen_share",
+        participantIdentity: "local",
+        participantName: "You",
+        source: "screen_share",
+        isLocal: true,
+        mediaStreamTrack: videoTrack,
+      });
+      this.emitVideoTracks();
+    }
+  }
+
+  clearPendingLocalScreen(): void {
+    if (this.pendingScreen) {
+      this.pendingScreen.stream.getTracks().forEach((t) => t.stop());
+      this.pendingScreen = null;
+    }
+    if (this.videoTracks.get("local:screen_share")?.mediaStreamTrack) {
+      this.videoTracks.delete("local:screen_share");
+      this.emitVideoTracks();
+    }
+  }
+
+  async publishCameraStream(stream: MediaStream, opts?: CameraCaptureOptions): Promise<void> {
+    if (!this.room) {
+      this.setPendingLocalCamera(stream, opts);
+      return;
+    }
+    await this.unpublishBySource("camera");
+    const { Track } = await import("livekit-client");
+    const videoTrack = stream.getVideoTracks()[0];
+    if (!videoTrack) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error("No video track returned by camera.");
+    }
+    this.activeCameraStream = stream;
+    await this.room.localParticipant.publishTrack(videoTrack, {
+      source: Track.Source.Camera,
+      simulcast: opts?.simulcast ?? true,
+    });
+  }
+
+  async publishScreenStream(stream: MediaStream, opts?: ScreenCaptureOptions): Promise<void> {
+    if (!this.room) {
+      this.setPendingLocalScreen(stream, opts);
+      return;
+    }
+    await this.unpublishBySource("screen_share");
+    const { Track } = await import("livekit-client");
+    const videoTrack = stream.getVideoTracks()[0];
+    if (!videoTrack) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error("No video track returned by screen share.");
+    }
+    if (opts?.onEnded) {
+      videoTrack.addEventListener("ended", () => opts.onEnded?.(), { once: true });
+    }
+    this.activeScreenStream = stream;
+    await this.room.localParticipant.publishTrack(videoTrack, {
+      source: Track.Source.ScreenShare,
+      simulcast: opts?.simulcast ?? true,
+    });
+    const audioTrack = stream.getAudioTracks()[0];
+    if (audioTrack) {
+      await this.room.localParticipant.publishTrack(audioTrack, {
+        source: Track.Source.ScreenShareAudio,
+      });
     }
   }
 
@@ -166,39 +385,48 @@ class LiveKitSfuClient {
     }
   }
 
-  async setCameraEnabled(
-    enabled: boolean,
-    opts?: { deviceId?: string | null; resolution?: string; simulcast?: boolean },
-  ): Promise<void> {
-    if (!this.room) return;
-    await this.room.localParticipant.setCameraEnabled(
-      enabled,
-      enabled
-        ? {
-            deviceId: opts?.deviceId || undefined,
-            resolution: mapVideoPreset(opts?.resolution ?? "720p30"),
-          }
-        : undefined,
-      enabled ? { simulcast: opts?.simulcast ?? true } : undefined,
-    );
+  async setCameraEnabled(enabled: boolean, opts?: CameraCaptureOptions): Promise<void> {
+    if (!enabled) {
+      this.clearPendingLocalCamera();
+      await this.unpublishBySource("camera");
+      return;
+    }
+    const stream = await captureCameraStream(opts);
+    await this.publishCameraStream(stream, opts);
   }
 
-  async setScreenShareEnabled(
-    enabled: boolean,
-    opts?: { resolution?: string; audio?: boolean; simulcast?: boolean },
-  ): Promise<void> {
-    if (!this.room) return;
-    await this.room.localParticipant.setScreenShareEnabled(
-      enabled,
-      enabled
-        ? {
-            audio: opts?.audio ?? true,
-            systemAudio: (opts?.audio ?? true) ? "include" : "exclude",
-            resolution: mapVideoPreset(opts?.resolution ?? "1080p30"),
-          }
-        : undefined,
-      enabled ? { simulcast: opts?.simulcast ?? true } : undefined,
-    );
+  async setScreenShareEnabled(enabled: boolean, opts?: ScreenCaptureOptions): Promise<void> {
+    if (!enabled) {
+      this.clearPendingLocalScreen();
+      await this.unpublishBySource("screen_share");
+      return;
+    }
+    const stream = await captureScreenStream(opts);
+    await this.publishScreenStream(stream, opts);
+  }
+
+  private async unpublishBySource(source: "camera" | "screen_share"): Promise<void> {
+    if (source === "camera") {
+      this.activeCameraStream?.getTracks().forEach((t) => t.stop());
+      this.activeCameraStream = null;
+    } else {
+      this.activeScreenStream?.getTracks().forEach((t) => t.stop());
+      this.activeScreenStream = null;
+    }
+    if (this.room) {
+      const { Track } = await import("livekit-client");
+      const targetSources =
+        source === "camera"
+          ? [Track.Source.Camera]
+          : [Track.Source.ScreenShare, Track.Source.ScreenShareAudio];
+      for (const pub of this.room.localParticipant.trackPublications.values()) {
+        if (targetSources.includes(pub.source) && pub.track) {
+          await this.room.localParticipant.unpublishTrack(pub.track, true);
+        }
+      }
+    }
+    this.videoTracks.delete(`local:${source}`);
+    this.emitVideoTracks();
   }
 
   setParticipantVolume(identity: string, gain: number): void {
@@ -210,26 +438,43 @@ class LiveKitSfuClient {
     }
   }
 
-  async disconnect(): Promise<void> {
+  async disconnect(clearPending = true): Promise<void> {
     const existing = this.room;
     this.room = null;
     if (existing) {
       await existing.disconnect();
     }
-    this.cleanupAllMedia();
+    this.cleanupAllMedia(clearPending);
   }
 
   private emitVideoTracks(): void {
     this.onVideoTracksChanged?.(Array.from(this.videoTracks.values()));
   }
 
-  private cleanupAllMedia(): void {
+  private cleanupAllMedia(clearPending: boolean): void {
     for (const el of this.audioElements.values()) {
       el.remove();
     }
     this.audioElements.clear();
-    this.videoTracks.clear();
-    this.emitVideoTracks();
+    this.activeCameraStream?.getTracks().forEach((t) => t.stop());
+    this.activeCameraStream = null;
+    this.activeScreenStream?.getTracks().forEach((t) => t.stop());
+    this.activeScreenStream = null;
+    if (clearPending) {
+      this.pendingCamera?.stream.getTracks().forEach((t) => t.stop());
+      this.pendingCamera = null;
+      this.pendingScreen?.stream.getTracks().forEach((t) => t.stop());
+      this.pendingScreen = null;
+      this.videoTracks.clear();
+      this.emitVideoTracks();
+    } else {
+      for (const key of Array.from(this.videoTracks.keys())) {
+        if (!this.videoTracks.get(key)?.mediaStreamTrack) {
+          this.videoTracks.delete(key);
+        }
+      }
+      this.emitVideoTracks();
+    }
   }
 }
 

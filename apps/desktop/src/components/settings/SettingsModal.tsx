@@ -17,6 +17,7 @@ import { cn } from "../../lib/cn";
 import {
   type AppRuntimeInfo,
   fetchAppRuntimeInfo,
+  formatError,
   isTauriRuntime,
   pingRustCore,
 } from "../../lib/ipc";
@@ -145,7 +146,7 @@ export function SettingsModal() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setCameraPreviewError(err instanceof Error ? err.message : "Failed to open camera");
+          setCameraPreviewError(formatError(err, "Failed to open camera"));
           setCameraPreviewActive(false);
         }
       });
@@ -185,7 +186,7 @@ export function SettingsModal() {
       const [info, ping] = await Promise.all([fetchAppRuntimeInfo(), pingRustCore()]);
       setIpcState({ status: "ready", info, ping });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown IPC verification failure";
+      const message = formatError(err, "Unknown IPC verification failure");
       setIpcState({ status: "error", message });
     }
   }, []);
@@ -314,7 +315,7 @@ export function SettingsModal() {
                           void updateMyProfile({ display_name: profileName })
                             .then(() => setProfileStatusMsg("Profile updated."))
                             .catch((e) =>
-                              setProfileStatusMsg(e instanceof Error ? e.message : "Update failed"),
+                              setProfileStatusMsg(formatError(e, "Update failed")),
                             );
                         }}
                       >
