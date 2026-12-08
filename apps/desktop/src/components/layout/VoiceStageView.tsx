@@ -246,8 +246,8 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
           <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-3 py-1 text-xs text-[var(--vox-text-secondary)]">
             <ShieldCheck className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
             <span>
-              Native Rust Media Engine · {diagnostics?.relay_only ? "TURN Relay" : "P2P ICE"} (
-              {activeCall.participants.length}/{activeCall.max_p2p_participants})
+              Direct P2P WebRTC · Opus 48kHz · {diagnostics?.relay_only ? "TURN Relay" : "P2P ICE"}{" "}
+              ({activeCall.participants.length}/{activeCall.max_p2p_participants})
             </span>
           </div>
         </div>
@@ -299,20 +299,41 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
         )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 my-auto max-w-4xl mx-auto w-full py-6">
-          {activeCall.participants.map((p) => (
-            <div
-              key={p.user_id}
-              className="flex flex-col items-center justify-center gap-3 rounded-[var(--vox-radius-lg)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] p-6"
-            >
-              <Avatar name={p.display_name} size="lg" isSpeaking={p.speaking && !p.muted} />
-              <div className="text-center">
-                <p className="text-sm font-semibold">{p.display_name}</p>
-                <p className="text-xs text-[var(--vox-text-secondary)]">
-                  {p.deafened ? "Deafened" : p.muted ? "Muted" : "Connected"}
-                </p>
+          {activeCall.participants.map((p) => {
+            const vol = participantVolumes[p.user_id] ?? 1.0;
+            const isSelf = user?.id === p.user_id;
+            return (
+              <div
+                key={p.user_id}
+                className="flex flex-col items-center justify-center gap-3 rounded-[var(--vox-radius-lg)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] p-6"
+              >
+                <Avatar name={p.display_name} size="lg" isSpeaking={p.speaking && !p.muted} />
+                <div className="text-center">
+                  <p className="text-sm font-semibold">{p.display_name}</p>
+                  <p className="text-xs text-[var(--vox-text-secondary)]">
+                    {p.deafened ? "Deafened" : p.muted ? "Muted" : "Connected"}
+                  </p>
+                </div>
+                {!isSelf && (
+                  <label className="w-full max-w-[160px] text-[10px] text-[var(--vox-text-muted)] space-y-1">
+                    <span className="flex justify-between">
+                      <span>Volume</span>
+                      <span>{Math.round(vol * 100)}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={vol}
+                      onChange={(e) => setParticipantVolume(p.user_id, Number(e.target.value))}
+                      className="w-full"
+                    />
+                  </label>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {diagnostics && (

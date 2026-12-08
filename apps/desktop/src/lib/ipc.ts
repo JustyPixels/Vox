@@ -935,6 +935,41 @@ export async function callSetVideoState(
   return invoke("call_set_video_state", { callId, cameraOn, screenSharing });
 }
 
+export async function callSendOffer(
+  callId: string,
+  targetUserId: string,
+  sdp: string,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("call_send_offer", { callId, targetUserId, sdp });
+}
+
+export async function callSendAnswer(
+  callId: string,
+  targetUserId: string,
+  sdp: string,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("call_send_answer", { callId, targetUserId, sdp });
+}
+
+export async function callSendIceCandidate(
+  callId: string,
+  targetUserId: string,
+  candidate: string,
+  sdpMid: string | null,
+  sdpMlineIndex: number | null,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("call_send_ice_candidate", {
+    callId,
+    targetUserId,
+    candidate,
+    sdpMid,
+    sdpMlineIndex,
+  });
+}
+
 export async function voiceGetDiagnostics(): Promise<VoiceDiagnosticsDto> {
   requireTauri();
   return invoke<VoiceDiagnosticsDto>("voice_get_diagnostics");

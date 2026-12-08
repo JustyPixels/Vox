@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ipc from "../lib/ipc";
+import { p2pClient } from "../lib/p2pClient";
 import * as sfuClientMod from "../lib/sfuClient";
 import { useAuthStore } from "./authStore";
 import { useVoiceStore } from "./voiceStore";
@@ -142,7 +143,7 @@ describe("voiceStore", () => {
     expect(useVoiceStore.getState().sfuSession?.mode).toBe("call");
   });
 
-  it("captures screen share and triggers SFU upgrade in a 2-person P2P DM call", async () => {
+  it("captures screen share directly via P2P client in a 2-person DM call", async () => {
     vi.restoreAllMocks();
     useAuthStore.setState({
       serverInfo: {
@@ -181,20 +182,52 @@ describe("voiceStore", () => {
     } as unknown as MediaStream;
 
     vi.spyOn(sfuClientMod, "captureScreenStream").mockResolvedValue(fakeStream);
-    const setPendingSpy = vi.spyOn(sfuClientMod.sfuClient, "setPendingLocalScreen");
+    const setScreenSpy = vi.spyOn(p2pClient, "setScreenStream");
     const callSetVideoSpy = vi.spyOn(ipc, "callSetVideoState").mockResolvedValue();
 
     await useVoiceStore.getState().toggleScreenShare();
 
-    expect(setPendingSpy).toHaveBeenCalledWith(fakeStream, expect.any(Object));
+    expect(setScreenSpy).toHaveBeenCalledWith(fakeStream, expect.any(Function));
     expect(callSetVideoSpy).toHaveBeenCalledWith("call-dm-1", false, true);
     expect(useVoiceStore.getState().screenSharing).toBe(true);
+    expect(useVoiceStore.getState().sfuSession).toBeNull();
     expect(useVoiceStore.getState().error).toBeNull();
-    expect(useVoiceStore.getState().videoTracks).toHaveLength(1);
 
     await useVoiceStore.getState().toggleScreenShare();
+    expect(setScreenSpy).toHaveBeenCalledWith(null);
     expect(stopTrack).toHaveBeenCalled();
     expect(useVoiceStore.getState().screenSharing).toBe(false);
+  });
+
+  it("forwards CALL_OFFER, CALL_ANSWER, and CALL_ICE_CANDIDATE to p2pClient", () => {
+    vi.restoreAllMocks();
+    const offerSpy = vi.spyOn(p2pClient, "handleOffer").mockResolvedValue();
+    const answerSpy = vi.spyOn(p2pClient, "handleAnswer").mockResolvedValue();
+    const iceSpy = vi.spyOn(p2pClient, "handleIceCandidate").mockResolvedValue();
+
+    const store = useVoiceStore.getState();
+    store.applyGatewayEvent({
+      t: "CALL_OFFER",
+      d: { call_id: "c1", from_user_id: "u2", sdp: "v=0 offer" },
+    });
+    store.applyGatewayEvent({
+      t: "CALL_ANSWER",
+      d: { call_id: "c1", from_user_id: "u2", sdp: "v=0 answer" },
+    });
+    store.applyGatewayEvent({
+      t: "CALL_ICE_CANDIDATE",
+      d: {
+        call_id: "c1",
+        from_user_id: "u2",
+        candidate: "candidate:1",
+        sdp_mid: "0",
+        sdp_mline_index: 0,
+      },
+    });
+
+    expect(offerSpy).toHaveBeenCalledWith("c1", "u2", "v=0 offer");
+    expect(answerSpy).toHaveBeenCalledWith("c1", "u2", "v=0 answer");
+    expect(iceSpy).toHaveBeenCalledWith("c1", "u2", "candidate:1", "0", 0);
   });
 
   it("surfaces camera capture errors visibly without enabling cameraOn", async () => {

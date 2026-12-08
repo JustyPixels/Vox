@@ -5,17 +5,18 @@ use tauri_plugin_notification::NotificationExt;
 use uuid::Uuid;
 use vox_protocol::{
     AppRuntimeInfo, AttachmentDataDto, AttachmentDto, AudioDeviceListDto, AuthTokensResponse,
-    BlockedUserDto, CallIdData, CallInviteData, CallMediaStateData, ChannelDto, CommunityDetails,
-    CommunitySummary, CreateChannelRequest, CreateCommunityRequest, CreateInviteRequest,
-    CreateMessageRequest, CreateRoleRequest, DmThreadDto, EditMessageRequest,
-    ForgotPasswordRequest, FriendUserDto, FriendsOverviewResponse, GatewayClientFrame,
-    GenericMessageResponse, IceServersResponse, InviteDto, LoginRequest, MarkReadRequest,
-    MessageDto, MessagePageResponse, NotificationPreferencesDto, OpenDmRequest, OutboxMessageDto,
-    PROTOCOL_VERSION, ReadStateDto, RegisterRequest, RegisterResponse, ResendVerificationRequest,
-    ResetPasswordRequest, RoleDto, SendFriendRequestResponse, ServerInfoResponse, SessionSummary,
-    SfuTokenResponse, UpdateCommunityRequest, UpdateProfileRequest, UpdateRoleRequest, UserProfile,
-    VerifyEmailRequest, VoiceChannelActionData, VoiceChannelMediaStateData, VoiceChannelStateDto,
-    VoiceDiagnosticsDto, VoiceSettingsDto, WizardStepState,
+    BlockedUserDto, CallIceCandidateData, CallIdData, CallInviteData, CallMediaStateData,
+    CallSdpData, ChannelDto, CommunityDetails, CommunitySummary, CreateChannelRequest,
+    CreateCommunityRequest, CreateInviteRequest, CreateMessageRequest, CreateRoleRequest,
+    DmThreadDto, EditMessageRequest, ForgotPasswordRequest, FriendUserDto, FriendsOverviewResponse,
+    GatewayClientFrame, GenericMessageResponse, IceServersResponse, InviteDto, LoginRequest,
+    MarkReadRequest, MessageDto, MessagePageResponse, NotificationPreferencesDto, OpenDmRequest,
+    OutboxMessageDto, PROTOCOL_VERSION, ReadStateDto, RegisterRequest, RegisterResponse,
+    ResendVerificationRequest, ResetPasswordRequest, RoleDto, SendFriendRequestResponse,
+    ServerInfoResponse, SessionSummary, SfuTokenResponse, UpdateCommunityRequest,
+    UpdateProfileRequest, UpdateRoleRequest, UserProfile, VerifyEmailRequest,
+    VoiceChannelActionData, VoiceChannelMediaStateData, VoiceChannelStateDto, VoiceDiagnosticsDto,
+    VoiceSettingsDto, WizardStepState,
 };
 
 use crate::{ActiveSession, DesktopState, gateway_client, ptt, secrets::KeyringSecretStore};
@@ -1192,6 +1193,64 @@ pub async fn call_set_video_state(
             speaking: false,
             camera_on,
             screen_sharing,
+        },
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn call_send_offer(
+    state: tauri::State<'_, DesktopState>,
+    call_id: Uuid,
+    target_user_id: Uuid,
+    sdp: String,
+) -> Result<(), String> {
+    let gw = require_gateway_handle(&state).await?;
+    gw.send(GatewayClientFrame::CallOffer {
+        d: CallSdpData {
+            call_id,
+            target_user_id,
+            sdp,
+        },
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn call_send_answer(
+    state: tauri::State<'_, DesktopState>,
+    call_id: Uuid,
+    target_user_id: Uuid,
+    sdp: String,
+) -> Result<(), String> {
+    let gw = require_gateway_handle(&state).await?;
+    gw.send(GatewayClientFrame::CallAnswer {
+        d: CallSdpData {
+            call_id,
+            target_user_id,
+            sdp,
+        },
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn call_send_ice_candidate(
+    state: tauri::State<'_, DesktopState>,
+    call_id: Uuid,
+    target_user_id: Uuid,
+    candidate: String,
+    sdp_mid: Option<String>,
+    sdp_mline_index: Option<u16>,
+) -> Result<(), String> {
+    let gw = require_gateway_handle(&state).await?;
+    gw.send(GatewayClientFrame::CallIceCandidate {
+        d: CallIceCandidateData {
+            call_id,
+            target_user_id,
+            candidate,
+            sdp_mid,
+            sdp_mline_index,
         },
     })
     .await

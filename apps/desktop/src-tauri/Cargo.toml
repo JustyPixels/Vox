@@ -38,3 +38,6 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 vox-protocol = { path = "../../../crates/vox-protocol" }
 webrtc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"

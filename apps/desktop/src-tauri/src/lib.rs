@@ -89,6 +89,48 @@ pub fn run() {
                 _log_guard: guard,
             });
 
+            #[cfg(target_os = "windows")]
+            if let Some(main_window) = app.get_webview_window("main") {
+                let _ = main_window.with_webview(|platform_webview| {
+                    use webview2_com::{
+                        Microsoft::Web::WebView2::Win32::{
+                            COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY,
+                            COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+                            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                            COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                        },
+                        PermissionRequestedEventHandler,
+                    };
+                    unsafe {
+                        if let Ok(core) = platform_webview.controller().CoreWebView2() {
+                            let mut token = 0i64;
+                            let handler = PermissionRequestedEventHandler::create(Box::new(
+                                |_sender, args| {
+                                    if let Some(args) = args {
+                                        let mut kind = Default::default();
+                                        if args.PermissionKind(&mut kind).is_ok()
+                                            && matches!(
+                                                kind,
+                                                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                                                    | COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                                                    | COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY
+                                                    | COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+                                            )
+                                        {
+                                            let _ =
+                                                args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                                        }
+                                    }
+                                    Ok(())
+                                },
+                            ));
+                            let _ = core.add_PermissionRequested(&handler, &mut token);
+                        }
+                    }
+                });
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -164,6 +206,9 @@ pub fn run() {
             commands::call_set_mute,
             commands::call_set_deafen,
             commands::call_set_video_state,
+            commands::call_send_offer,
+            commands::call_send_answer,
+            commands::call_send_ice_candidate,
             commands::voice_get_diagnostics,
             commands::voice_join_channel,
             commands::voice_leave_channel,

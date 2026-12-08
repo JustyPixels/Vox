@@ -94,11 +94,7 @@ pub fn spawn_gateway(
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<GatewayClientFrame>(64);
     let (voice_tx, voice_rx) = mpsc::unbounded_channel::<GatewayServerEvent>();
-    let handle_for_loop = GatewayHandle {
-        shutdown_tx: shutdown_tx.clone(),
-        outbound_tx: outbound_tx.clone(),
-    };
-    spawn_voice_event_worker(app.clone(), voice_rx, handle_for_loop.clone());
+    spawn_voice_event_worker(app.clone(), voice_rx);
 
     tauri::async_runtime::spawn(async move {
         let mut last_seq: u64 = 0;
@@ -287,74 +283,16 @@ pub fn spawn_gateway(
     })
 }
 
-fn spawn_voice_event_worker(
-    app: AppHandle,
-    mut rx: mpsc::UnboundedReceiver<GatewayServerEvent>,
-    gw: GatewayHandle,
-) {
+fn spawn_voice_event_worker(app: AppHandle, mut rx: mpsc::UnboundedReceiver<GatewayServerEvent>) {
     tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
-            let state = app.state::<DesktopState>();
-            match event {
-                GatewayServerEvent::CallAccepted { call, .. } => {
-                    let my_id = state.session.read().await.as_ref().map(|s| s.user.id);
-                    if let Some(uid) = my_id
-                        && let Err(err) = state
-                            .media
-                            .sync_call_session(app.clone(), &call, uid, Some(gw.clone()))
-                            .await
-                    {
-                        tracing::warn!(%err, "sync_call_session failed");
-                    }
-                }
-                GatewayServerEvent::CallOffer {
-                    call_id,
-                    from_user_id,
-                    sdp,
-                } => {
-                    if let Err(err) = state
-                        .media
-                        .handle_offer(call_id, from_user_id, sdp, Some(gw.clone()))
-                        .await
-                    {
-                        tracing::warn!(%err, %call_id, "handle_offer failed");
-                    }
-                }
-                GatewayServerEvent::CallAnswer {
-                    call_id,
-                    from_user_id,
-                    sdp,
-                } => {
-                    if let Err(err) = state.media.handle_answer(call_id, from_user_id, sdp).await {
-                        tracing::warn!(%err, %call_id, "handle_answer failed");
-                    }
-                }
-                GatewayServerEvent::CallIceCandidate {
-                    call_id,
-                    from_user_id,
-                    candidate,
-                    sdp_mid,
-                    sdp_mline_index,
-                } => {
-                    if let Err(err) = state
-                        .media
-                        .handle_ice_candidate(
-                            call_id,
-                            from_user_id,
-                            candidate,
-                            sdp_mid,
-                            sdp_mline_index,
-                        )
-                        .await
-                    {
-                        tracing::warn!(%err, %call_id, "handle_ice_candidate failed");
-                    }
-                }
+            if matches!(
+                event,
                 GatewayServerEvent::CallEnded { .. }
-                | GatewayServerEvent::CallUpgradeRequired { .. } => {
-                    state.media.stop_all().await;
-                }
-                _ => {}
+                    | GatewayServerEvent::CallUpgradeRequired { .. }
+            ) {
+                let state = app.state::<DesktopState>();
+                state.media.stop_all().await;
             }
         }
     });
