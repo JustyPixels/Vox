@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "crates/vox-protocol",
-    "server",
     "apps/desktop/src-tauri",
 ]
 resolver = "2"
