@@ -314,9 +314,7 @@ export function SettingsModal() {
                         onClick={() => {
                           void updateMyProfile({ display_name: profileName })
                             .then(() => setProfileStatusMsg("Profile updated."))
-                            .catch((e) =>
-                              setProfileStatusMsg(formatError(e, "Update failed")),
-                            );
+                            .catch((e) => setProfileStatusMsg(formatError(e, "Update failed")));
                         }}
                       >
                         Save

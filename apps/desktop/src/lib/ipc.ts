@@ -81,7 +81,12 @@ export function formatError(err: unknown, fallback = "An unexpected error occurr
     const trimmed = err.message.trim();
     return trimmed.length > 0 ? trimmed : fallback;
   }
-  if (err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string") {
+  if (
+    err &&
+    typeof err === "object" &&
+    "message" in err &&
+    typeof (err as { message: unknown }).message === "string"
+  ) {
     const trimmed = (err as { message: string }).message.trim();
     return trimmed.length > 0 ? trimmed : fallback;
   }

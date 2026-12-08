@@ -242,7 +242,9 @@ class LiveKitSfuClient {
         await room.localParticipant.setMicrophoneEnabled(true);
       } catch (err) {
         opts.onError?.(
-          err instanceof Error ? `Microphone failed: ${err.message}` : "Failed to enable microphone.",
+          err instanceof Error
+            ? `Microphone failed: ${err.message}`
+            : "Failed to enable microphone.",
         );
       }
     }
