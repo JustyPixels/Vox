@@ -1,12 +1,21 @@
+import { useState } from "react";
 import { MessageSquare, ShieldBan, User, UserPlus } from "lucide-react";
 
+import { formatUserHandle } from "../../lib/profileMedia";
 import { PREVIEW_COMMUNITIES, type PreviewMember } from "../../mock/previewData";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
 import { useFriendsStore } from "../../stores/friendsStore";
 import { useMessageStore } from "../../stores/messageStore";
 import { useUiStore } from "../../stores/uiStore";
-import { Avatar, ContextMenu, ContextMenuItem, type PresenceStatus } from "../ui";
+import {
+  Avatar,
+  ContextMenu,
+  ContextMenuItem,
+  type PresenceStatus,
+  type ProfileCardSubject,
+  UserProfileModal,
+} from "../ui";
 
 const GROUP_ORDER: PreviewMember["roleGroup"][] = ["Administrators", "Moderators", "Members"];
 
@@ -16,6 +25,7 @@ export function MemberList() {
   const { presenceByUserId, sendRequest, blockUser } = useFriendsStore();
   const { openDm } = useMessageStore();
   const { activeScope, memberListOpen, openDmWithPeer, selectDm } = useUiStore();
+  const [selectedProfile, setSelectedProfile] = useState<ProfileCardSubject | null>(null);
 
   if (!memberListOpen || activeScope === "home") {
     return null;
@@ -42,8 +52,30 @@ export function MemberList() {
             const effectiveCustom =
               livePresence !== undefined ? livePresence.custom_status : member.custom_status;
             const row = (
-              <div className="flex items-center gap-2.5 rounded-[var(--vox-radius-sm)] px-2 py-1.5 hover:bg-[var(--vox-bg-hover)] transition-colors">
-                <Avatar name={member.display_name} size="sm" status={effectiveStatus} />
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProfile({
+                    userId: member.user_id,
+                    username: member.username,
+                    tag: member.tag,
+                    displayName: member.display_name,
+                    avatarKey: member.avatar_key,
+                    bannerKey: member.banner_key,
+                    bio: member.bio,
+                    status: effectiveStatus,
+                    customStatus: effectiveCustom,
+                  })
+                }
+                className="flex w-full items-center gap-2.5 rounded-[var(--vox-radius-sm)] px-2 py-1.5 hover:bg-[var(--vox-bg-hover)] transition-colors cursor-pointer text-left"
+              >
+                <Avatar
+                  name={member.display_name}
+                  userId={member.user_id}
+                  avatarKey={member.avatar_key}
+                  size="sm"
+                  status={effectiveStatus}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-xs font-medium">{member.display_name}</span>
@@ -59,7 +91,7 @@ export function MemberList() {
                     </p>
                   )}
                 </div>
-              </div>
+              </button>
             );
 
             if (member.user_id === user.id) {
@@ -82,9 +114,29 @@ export function MemberList() {
                       Message {member.display_name}
                     </ContextMenuItem>
                     <ContextMenuItem
+                      icon={<User className="h-3.5 w-3.5" />}
+                      onSelect={() =>
+                        setSelectedProfile({
+                          userId: member.user_id,
+                          username: member.username,
+                          tag: member.tag,
+                          displayName: member.display_name,
+                          avatarKey: member.avatar_key,
+                          bannerKey: member.banner_key,
+                          bio: member.bio,
+                          status: effectiveStatus,
+                          customStatus: effectiveCustom,
+                        })
+                      }
+                    >
+                      View Profile ({formatUserHandle(member.username, member.tag)})
+                    </ContextMenuItem>
+                    <ContextMenuItem
                       icon={<UserPlus className="h-3.5 w-3.5" />}
                       onSelect={() => {
-                        void sendRequest(member.username).catch(() => {});
+                        void sendRequest(formatUserHandle(member.username, member.tag)).catch(
+                          () => {},
+                        );
                       }}
                     >
                       Add Friend
@@ -106,6 +158,13 @@ export function MemberList() {
             );
           })}
         </div>
+        <UserProfileModal
+          subject={selectedProfile}
+          open={selectedProfile != null}
+          onOpenChange={(open) => {
+            if (!open) setSelectedProfile(null);
+          }}
+        />
       </aside>
     );
   }

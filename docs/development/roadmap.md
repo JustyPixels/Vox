@@ -23,3 +23,7 @@
 | **11** | **Notifications & Attachments** | **Complete** | Phase 6, 7 | P1 | Desktop notifications, mute/DND rules, validated file uploads/downloads |
 | **12** | **Stability & Optimization** | **Complete** | Phase 1–11 | P0 | CPU/RAM/network profiling, reconnect hardening, security audit, regression suite |
 | **13** | **Release Preparation** | **Complete** | Phase 12 | P0 | Windows installer & portable, self-hosted Docker bundle, guides, website, `v0.1.0` release |
+
+## Maintenance Releases
+
+- **`v0.1.3`:** Fixed native Windows screen-share heap corruption crash (`ManuallyDrop<PROPVARIANT>`), enabled `SHARE_SCREEN` & `USE_CAMERA` on default `@everyone` roles + role permission editor, added profile avatars/banners (PNG/JPEG/WebP/GIF) + bio + `Username#TAG` identifiers, added UI/voice sound effects + animations + Reduce Motion toggle, removed QA view switcher from the live header, and added a custom frameless window titlebar.

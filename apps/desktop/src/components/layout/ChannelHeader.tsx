@@ -1,20 +1,14 @@
-import { Bell, ChevronDown, Hash, PhoneCall, Search, Users, Volume2 } from "lucide-react";
+import { Bell, Hash, PhoneCall, Search, Users, Volume2 } from "lucide-react";
 
 import { cn } from "../../lib/cn";
+import { formatUserHandle } from "../../lib/profileMedia";
 import { PREVIEW_COMMUNITIES, PREVIEW_DMS } from "../../mock/previewData";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
 import { useMessageStore } from "../../stores/messageStore";
-import { useUiStore, type ViewMode } from "../../stores/uiStore";
+import { useUiStore } from "../../stores/uiStore";
 import { useVoiceStore } from "../../stores/voiceStore";
-import { Button, DropdownMenu, DropdownMenuItem, DropdownMenuLabel, Input, Tooltip } from "../ui";
-
-const VIEW_MODES: { value: ViewMode; label: string }[] = [
-  { value: "normal", label: "Normal View" },
-  { value: "loading", label: "Loading State" },
-  { value: "error", label: "Error State" },
-  { value: "empty", label: "Empty State" },
-];
+import { Button, Input, Tooltip } from "../ui";
 
 export function ChannelHeader() {
   const {
@@ -23,10 +17,8 @@ export function ChannelHeader() {
     activeChannelId,
     activeDmId,
     memberListOpen,
-    viewMode,
     searchQuery,
     toggleMemberList,
-    setViewMode,
     setSearchQuery,
   } = useUiStore();
 
@@ -54,7 +46,7 @@ export function ChannelHeader() {
     } else if (homeView === "dm") {
       if (user && liveDm) {
         title = liveDm.peer_display_name;
-        subtitle = `@${liveDm.peer_username}`;
+        subtitle = formatUserHandle(liveDm.peer_username, liveDm.peer_tag);
         icon = <Hash className="h-4 w-4 text-[var(--vox-accent)]" />;
       } else if (!user && previewDm) {
         title = previewDm.peerName;
@@ -107,22 +99,6 @@ export function ChannelHeader() {
             className="h-7 text-xs"
           />
         </div>
-
-        <DropdownMenu
-          trigger={
-            <Button variant="secondary" size="sm" aria-label="Preview View State">
-              <span>{VIEW_MODES.find((v) => v.value === viewMode)?.label}</span>
-              <ChevronDown className="h-3.5 w-3.5" />
-            </Button>
-          }
-        >
-          <DropdownMenuLabel>QA View States</DropdownMenuLabel>
-          {VIEW_MODES.map((mode) => (
-            <DropdownMenuItem key={mode.value} onSelect={() => setViewMode(mode.value)}>
-              {mode.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenu>
 
         {activeScope !== "home" && (
           <Tooltip content={memberListOpen ? "Hide Member List" : "Show Member List"}>

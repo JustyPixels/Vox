@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { AppShell } from "./components/layout/AppShell";
+import { TitleBar } from "./components/layout/TitleBar";
 import { OnboardingWizard } from "./components/onboarding/OnboardingWizard";
 import { LoadingState, VoxTooltipProvider } from "./components/ui";
 import { useAuthStore } from "./stores/authStore";
@@ -16,7 +17,7 @@ export function App() {
   const renderScreen = () => {
     if (!bootstrapped) {
       return (
-        <div className="h-screen w-screen flex items-center justify-center bg-[var(--vox-bg-canvas)]">
+        <div className="h-full w-full flex items-center justify-center bg-[var(--vox-bg-canvas)]">
           <LoadingState label="Initializing Vox..." />
         </div>
       );
@@ -36,7 +37,14 @@ export function App() {
     return <OnboardingWizard />;
   };
 
-  return <VoxTooltipProvider>{renderScreen()}</VoxTooltipProvider>;
+  return (
+    <VoxTooltipProvider>
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--vox-bg-canvas)] text-[var(--vox-text-primary)]">
+        <TitleBar />
+        <div className="flex-1 min-h-0 flex overflow-hidden">{renderScreen()}</div>
+      </div>
+    </VoxTooltipProvider>
+  );
 }
 
 export default App;

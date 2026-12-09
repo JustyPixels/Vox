@@ -152,7 +152,7 @@ export function AuthScreen() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[var(--vox-bg-canvas)] text-[var(--vox-text-primary)] flex flex-col items-center justify-center p-6">
+    <div className="h-full w-full overflow-y-auto bg-[var(--vox-bg-canvas)] text-[var(--vox-text-primary)] flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-md rounded-[var(--vox-radius-lg)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-surface)] p-6 shadow-[var(--vox-shadow-lg)] space-y-5">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--vox-border-subtle)] pb-4">
           <div className="flex items-center gap-2.5">

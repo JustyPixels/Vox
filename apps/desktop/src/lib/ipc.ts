@@ -31,12 +31,27 @@ export interface UserProfile {
   id: string;
   email: string;
   username: string;
+  tag?: string;
   display_name: string;
   avatar_key?: string;
+  banner_key?: string;
+  bio?: string;
   email_verified: boolean;
   status: string;
   custom_status?: string;
   is_server_admin: boolean;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  username: string;
+  tag?: string;
+  display_name: string;
+  avatar_key?: string;
+  banner_key?: string;
+  bio?: string;
+  status: string;
+  custom_status?: string;
 }
 
 export interface AuthSessionResult {
@@ -194,12 +209,46 @@ export async function authResetPassword(
 }
 
 export async function profileUpdate(request: {
+  username?: string;
+  tag?: string;
   display_name?: string;
+  bio?: string;
   status?: string;
   custom_status?: string;
 }): Promise<UserProfile> {
   requireTauri();
   return invoke<UserProfile>("profile_update", { request });
+}
+
+export async function profileUploadMedia(
+  kind: "avatar" | "banner",
+  fileName: string,
+  bytes: Uint8Array,
+): Promise<UserProfile> {
+  requireTauri();
+  return invoke<UserProfile>("profile_upload_media", {
+    kind,
+    fileName,
+    bytes: Array.from(bytes),
+  });
+}
+
+export async function profileDeleteMedia(kind: "avatar" | "banner"): Promise<UserProfile> {
+  requireTauri();
+  return invoke<UserProfile>("profile_delete_media", { kind });
+}
+
+export async function profileFetchMedia(
+  userId: string,
+  kind: "avatar" | "banner",
+): Promise<string> {
+  requireTauri();
+  return invoke<string>("profile_fetch_media", { userId, kind });
+}
+
+export async function profileGetPublic(userId: string): Promise<PublicUserProfile> {
+  requireTauri();
+  return invoke<PublicUserProfile>("profile_get_public", { userId });
 }
 
 export async function sessionsList(): Promise<SessionSummary[]> {
@@ -272,7 +321,11 @@ export interface RoleDto {
 export interface MemberDto {
   user_id: string;
   username: string;
+  tag?: string;
   display_name: string;
+  avatar_key?: string;
+  banner_key?: string;
+  bio?: string;
   nickname?: string;
   status: string;
   custom_status?: string;
@@ -352,6 +405,14 @@ export async function rolesCreate(
 ): Promise<RoleDto> {
   requireTauri();
   return invoke<RoleDto>("roles_create", { communityId, request });
+}
+
+export async function rolesUpdate(
+  roleId: string,
+  request: { name?: string; color?: string; position?: number; permissions?: number },
+): Promise<RoleDto> {
+  requireTauri();
+  return invoke<RoleDto>("roles_update", { roleId, request });
 }
 
 export async function rolesDelete(roleId: string): Promise<void> {
@@ -449,7 +510,9 @@ export interface MessageDto {
   community_id: string | null;
   author_id: string;
   author_username: string;
+  author_tag?: string;
   author_display_name: string;
+  author_avatar_key?: string;
   reply_to_id: string | null;
   reply_preview: MessageReplyPreview | null;
   client_nonce: string | null;
@@ -479,7 +542,11 @@ export interface DmThreadDto {
   channel_id: string;
   peer_user_id: string;
   peer_username: string;
+  peer_tag?: string;
   peer_display_name: string;
+  peer_avatar_key?: string;
+  peer_banner_key?: string;
+  peer_bio?: string;
   peer_status: string;
   last_message_id: string | null;
   last_message_preview: string | null;
@@ -705,7 +772,11 @@ export async function listenGatewayEvent(
 export interface FriendUserDto {
   user_id: string;
   username: string;
+  tag?: string;
   display_name: string;
+  avatar_key?: string;
+  banner_key?: string;
+  bio?: string;
   status: string;
   custom_status: string | null;
   since: string;
@@ -716,7 +787,9 @@ export interface FriendRequestDto {
   direction: "incoming" | "outgoing" | string;
   user_id: string;
   username: string;
+  tag?: string;
   display_name: string;
+  avatar_key?: string;
   status: string;
   custom_status: string | null;
   created_at: string;
@@ -725,7 +798,9 @@ export interface FriendRequestDto {
 export interface BlockedUserDto {
   user_id: string;
   username: string;
+  tag?: string;
   display_name: string;
+  avatar_key?: string;
   blocked_at: string;
 }
 

@@ -32,6 +32,16 @@ import {
 import { startNativeScreenShare, stopNativeScreenShare } from "../lib/nativeScreenShare";
 import { p2pClient } from "../lib/p2pClient";
 import {
+  playCameraOffSound,
+  playCameraOnSound,
+  playDeafenSound,
+  playMuteSound,
+  playScreenShareStartSound,
+  playScreenShareStopSound,
+  playUndeafenSound,
+  playUnmuteSound,
+} from "../lib/sounds";
+import {
   captureCameraStream,
   captureScreenStream,
   isUserCancelledCapture,
@@ -370,6 +380,11 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       p2pClient.setMuted(nextMuted);
     }
     set({ muted: nextMuted });
+    if (nextMuted) {
+      playMuteSound();
+    } else {
+      playUnmuteSound();
+    }
   },
 
   toggleDeafen: async () => {
@@ -394,6 +409,11 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       p2pClient.setDeafened(nextDeafened, nextMuted);
     }
     set({ deafened: nextDeafened, muted: nextMuted });
+    if (nextDeafened) {
+      playDeafenSound();
+    } else {
+      playUndeafenSound();
+    }
   },
 
   toggleCamera: async () => {
@@ -424,6 +444,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
           await callSetVideoState(activeCall.call_id, false, screenSharing).catch(() => {});
         }
         set({ cameraOn: false, error: null });
+        playCameraOffSound();
       } catch (err) {
         set({ error: formatError(err, "Failed to turn off camera.") });
       }
@@ -472,6 +493,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         await callSetVideoState(activeCall.call_id, true, screenSharing).catch(() => {});
       }
       set({ cameraOn: true, error: null });
+      playCameraOnSound();
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       set({ error: formatError(err, "Failed to start camera.") });
@@ -507,6 +529,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
           await callSetVideoState(activeCall.call_id, cameraOn, false).catch(() => {});
         }
         set({ screenSharing: false, error: null });
+        playScreenShareStopSound();
       } catch (err) {
         set({ error: formatError(err, "Failed to stop screen sharing.") });
       }
@@ -559,6 +582,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         await callSetVideoState(activeCall.call_id, cameraOn, true).catch(() => {});
       }
       set({ screenSharing: true, error: null });
+      playScreenShareStartSound();
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       set({ error: formatError(err, "Failed to publish screen share.") });
@@ -609,6 +633,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         await callSetVideoState(activeCall.call_id, cameraOn, true).catch(() => {});
       }
       set({ screenSharing: true, error: null });
+      playScreenShareStartSound();
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
       void stopNativeScreenShare();

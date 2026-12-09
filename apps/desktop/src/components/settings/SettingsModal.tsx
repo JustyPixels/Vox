@@ -21,12 +21,14 @@ import {
   isTauriRuntime,
   pingRustCore,
 } from "../../lib/ipc";
+import { formatUserHandle, useProfileMediaUrl } from "../../lib/profileMedia";
+import { playUiClickSound } from "../../lib/sounds";
 import { useThemeStore } from "../../stores/themeStore";
 import { useAuthStore } from "../../stores/authStore";
 import { useNotificationStore } from "../../stores/notificationStore";
 import { type RoutingPreference, type SettingsTab, useUiStore } from "../../stores/uiStore";
 import { useVoiceStore } from "../../stores/voiceStore";
-import { Button, Input, Modal, Switch } from "../ui";
+import { Avatar, Button, Input, Modal, type PresenceStatus, Switch } from "../ui";
 
 type IpcState =
   | { status: "loading" }
@@ -42,7 +44,16 @@ const SETTINGS_NAV: { id: SettingsTab; label: string; icon: typeof Palette }[] =
 ];
 
 export function SettingsModal() {
-  const { theme, density, setTheme, setDensity } = useThemeStore();
+  const {
+    theme,
+    density,
+    reducedMotion,
+    uiSoundsEnabled,
+    setTheme,
+    setDensity,
+    setReducedMotion,
+    setUiSoundsEnabled,
+  } = useThemeStore();
   const {
     settingsOpen,
     settingsTab,
@@ -70,11 +81,20 @@ export function SettingsModal() {
     logout,
     reopenWizard,
     updateMyProfile,
+    uploadProfileMedia,
+    deleteProfileMedia,
   } = useAuthStore();
 
   const [ipcState, setIpcState] = useState<IpcState>({ status: "loading" });
   const [profileName, setProfileName] = useState(authUser?.display_name ?? "");
+  const [profileUsername, setProfileUsername] = useState(authUser?.username ?? "");
+  const [profileTag, setProfileTag] = useState(authUser?.tag ?? "");
+  const [profileBio, setProfileBio] = useState(authUser?.bio ?? "");
+  const [uploadingMediaKind, setUploadingMediaKind] = useState<"avatar" | "banner" | null>(null);
   const [profileStatusMsg, setProfileStatusMsg] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const myBannerUrl = useProfileMediaUrl(authUser?.id, "banner", authUser?.banner_key);
   const {
     preferences: notifPrefs,
     loadPreferences: loadNotifPrefs,
@@ -171,8 +191,26 @@ export function SettingsModal() {
   useEffect(() => {
     if (authUser) {
       setProfileName(authUser.display_name);
+      setProfileUsername(authUser.username);
+      setProfileTag(authUser.tag ?? "");
+      setProfileBio(authUser.bio ?? "");
     }
   }, [authUser]);
+
+  const handleProfileMediaFile = async (kind: "avatar" | "banner", file: File | undefined) => {
+    if (!file) return;
+    setProfileStatusMsg(null);
+    setUploadingMediaKind(kind);
+    try {
+      const buf = await file.arrayBuffer();
+      await uploadProfileMedia(kind, file.name, new Uint8Array(buf));
+      setProfileStatusMsg(`${kind === "avatar" ? "Avatar" : "Banner"} updated.`);
+    } catch (err) {
+      setProfileStatusMsg(formatError(err, `Failed to upload ${kind}.`));
+    } finally {
+      setUploadingMediaKind(null);
+    }
+  };
 
   useEffect(() => {
     if (settingsOpen && settingsTab === "account" && authUser) {
@@ -226,7 +264,10 @@ export function SettingsModal() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSettingsTab(item.id)}
+                onClick={() => {
+                  playUiClickSound();
+                  setSettingsTab(item.id);
+                }}
                 className={cn(
                   "flex items-center gap-2.5 rounded-[var(--vox-radius-sm)] px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap",
                   active
@@ -289,6 +330,37 @@ export function SettingsModal() {
                   </Button>
                 </div>
               </div>
+
+              <div className="space-y-3 border-t border-[var(--vox-border-subtle)] pt-4">
+                <h3 className="text-sm font-semibold">Accessibility &amp; Sound Effects</h3>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium">Reduce Motion (Disable Animations)</p>
+                    <p className="text-[11px] text-[var(--vox-text-secondary)]">
+                      Disables window, tab, message, and typing animations to prevent motion
+                      sickness.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="Reduce Motion"
+                    checked={reducedMotion}
+                    onCheckedChange={(v) => setReducedMotion(v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium">UI &amp; Voice Sound Effects</p>
+                    <p className="text-[11px] text-[var(--vox-text-secondary)]">
+                      Play synthesized chimes for mute, deafen, camera, screen share, and messages.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="UI and Voice Sound Effects"
+                    checked={uiSoundsEnabled}
+                    onCheckedChange={(v) => setUiSoundsEnabled(v)}
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -296,33 +368,188 @@ export function SettingsModal() {
             <div className="space-y-4">
               {authUser ? (
                 <>
-                  <div className="space-y-2">
-                    <h3 className="text-sm font-semibold">Authenticated Account</h3>
-                    <p className="text-xs text-[var(--vox-text-secondary)]">
-                      Connected to <span className="font-mono">{serverUrl}</span> as{" "}
-                      <strong>@{authUser.username}</strong> ({authUser.email})
-                    </p>
-                    <div className="flex items-end gap-2 pt-1">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-semibold">Profile &amp; Identity</h3>
+                        <p className="text-xs text-[var(--vox-text-secondary)]">
+                          Connected to <span className="font-mono">{serverUrl}</span> as{" "}
+                          <strong>{formatUserHandle(authUser.username, authUser.tag)}</strong> (
+                          {authUser.email})
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Live Profile Card Preview */}
+                    <div className="overflow-hidden rounded-[var(--vox-radius-md)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)]">
+                      <div className="relative h-24 w-full bg-gradient-to-r from-teal-600/40 via-cyan-600/30 to-indigo-600/40">
+                        {myBannerUrl && (
+                          <img
+                            src={myBannerUrl}
+                            alt="Profile banner"
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="px-3.5 pb-3.5">
+                        <div className="-mt-7 mb-2 flex items-end justify-between gap-2">
+                          <div className="rounded-full border-4 border-[var(--vox-bg-elevated)] bg-[var(--vox-bg-elevated)]">
+                            <Avatar
+                              name={profileName || authUser.display_name}
+                              userId={authUser.id}
+                              avatarKey={authUser.avatar_key}
+                              size="lg"
+                              status={(authUser.status as PresenceStatus) || "online"}
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 pt-2">
+                            <input
+                              ref={avatarInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleProfileMediaFile("avatar", e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                            />
+                            <input
+                              ref={bannerInputRef}
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleProfileMediaFile("banner", e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                            />
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={uploadingMediaKind !== null}
+                              onClick={() => avatarInputRef.current?.click()}
+                            >
+                              {uploadingMediaKind === "avatar" ? "Uploading..." : "Avatar / GIF"}
+                            </Button>
+                            {authUser.avatar_key && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  void deleteProfileMedia("avatar")
+                                    .then(() => setProfileStatusMsg("Avatar removed."))
+                                    .catch((e) =>
+                                      setProfileStatusMsg(
+                                        formatError(e, "Failed to remove avatar"),
+                                      ),
+                                    )
+                                }
+                              >
+                                Remove Avatar
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={uploadingMediaKind !== null}
+                              onClick={() => bannerInputRef.current?.click()}
+                            >
+                              {uploadingMediaKind === "banner" ? "Uploading..." : "Banner / GIF"}
+                            </Button>
+                            {authUser.banner_key && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  void deleteProfileMedia("banner")
+                                    .then(() => setProfileStatusMsg("Banner removed."))
+                                    .catch((e) =>
+                                      setProfileStatusMsg(
+                                        formatError(e, "Failed to remove banner"),
+                                      ),
+                                    )
+                                }
+                              >
+                                Remove Banner
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-sm font-bold">{profileName || authUser.display_name}</p>
+                        <p className="text-xs font-mono text-[var(--vox-text-muted)]">
+                          {formatUserHandle(
+                            profileUsername || authUser.username,
+                            profileTag || authUser.tag,
+                          )}
+                        </p>
+                        {profileBio.trim() && (
+                          <p className="mt-1.5 text-xs text-[var(--vox-text-secondary)] whitespace-pre-wrap">
+                            {profileBio}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-3">
                       <Input
                         label="Display Name"
                         value={profileName}
                         onChange={(e) => setProfileName(e.target.value)}
                       />
+                      <Input
+                        label="Username (max 20)"
+                        maxLength={20}
+                        value={profileUsername}
+                        onChange={(e) => setProfileUsername(e.target.value)}
+                      />
+                      <Input
+                        label="#TAG (max 6)"
+                        maxLength={6}
+                        value={profileTag}
+                        onChange={(e) =>
+                          setProfileTag(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())
+                        }
+                      />
+                    </div>
+
+                    <label className="block text-xs space-y-1">
+                      <span className="font-medium text-[var(--vox-text-secondary)]">
+                        About Me / Bio (separate from status, max 500 chars)
+                      </span>
+                      <textarea
+                        rows={3}
+                        maxLength={500}
+                        value={profileBio}
+                        onChange={(e) => setProfileBio(e.target.value)}
+                        placeholder="Tell people a bit about yourself..."
+                        className="w-full rounded-[var(--vox-radius-sm)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-canvas)] px-3 py-2 text-xs text-[var(--vox-text-primary)] placeholder:text-[var(--vox-text-muted)] outline-none focus:border-[var(--vox-accent)]"
+                      />
+                    </label>
+
+                    <div className="flex items-center justify-between gap-2">
+                      {profileStatusMsg ? (
+                        <p className="text-xs text-[var(--vox-accent)]">{profileStatusMsg}</p>
+                      ) : (
+                        <span />
+                      )}
                       <Button
                         variant="primary"
                         size="sm"
                         onClick={() => {
-                          void updateMyProfile({ display_name: profileName })
-                            .then(() => setProfileStatusMsg("Profile updated."))
+                          setProfileStatusMsg(null);
+                          void updateMyProfile({
+                            display_name: profileName,
+                            username: profileUsername,
+                            tag: profileTag || undefined,
+                            bio: profileBio,
+                          })
+                            .then(() => setProfileStatusMsg("Profile saved."))
                             .catch((e) => setProfileStatusMsg(formatError(e, "Update failed")));
                         }}
                       >
-                        Save
+                        Save Profile
                       </Button>
                     </div>
-                    {profileStatusMsg && (
-                      <p className="text-xs text-[var(--vox-accent)]">{profileStatusMsg}</p>
-                    )}
                   </div>
 
                   <div className="space-y-2 border-t border-[var(--vox-border-subtle)] pt-3">

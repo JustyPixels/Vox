@@ -266,7 +266,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--vox-bg-canvas)] text-[var(--vox-text-primary)]">
+    <div className="flex h-full w-full overflow-hidden bg-[var(--vox-bg-canvas)] text-[var(--vox-text-primary)]">
       <ServerRail />
       <Sidebar />
 

@@ -98,6 +98,8 @@ export interface MessageReaction {
 
 export interface MessageCardProps {
   id: string;
+  authorId?: string;
+  authorAvatarKey?: string;
   authorName: string;
   authorRole?: string;
   authorColor?: string;
@@ -119,6 +121,8 @@ export interface MessageCardProps {
 
 export function MessageCard({
   id,
+  authorId,
+  authorAvatarKey,
   authorName,
   authorRole,
   authorColor,
@@ -156,7 +160,13 @@ export function MessageCard({
       )}
     >
       <div className="pt-0.5">
-        <Avatar name={authorName} color={authorColor} size={compact ? "sm" : "md"} />
+        <Avatar
+          name={authorName}
+          userId={authorId}
+          avatarKey={authorAvatarKey}
+          color={authorColor}
+          size={compact ? "sm" : "md"}
+        />
       </div>
 
       <div className="min-w-0 flex-1">

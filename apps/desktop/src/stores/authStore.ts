@@ -4,7 +4,9 @@ import {
   authLogout,
   authRestoreSession,
   isTauriRuntime,
+  profileDeleteMedia,
   profileUpdate,
+  profileUploadMedia,
   type ServerInfoResponse,
   sessionsList,
   sessionsRevoke,
@@ -46,10 +48,19 @@ interface AuthState {
   reopenWizard: () => Promise<void>;
   logout: () => Promise<void>;
   updateMyProfile: (patch: {
+    username?: string;
+    tag?: string;
     display_name?: string;
+    bio?: string;
     status?: string;
     custom_status?: string;
   }) => Promise<UserProfile>;
+  uploadProfileMedia: (
+    kind: "avatar" | "banner",
+    fileName: string,
+    bytes: Uint8Array,
+  ) => Promise<UserProfile>;
+  deleteProfileMedia: (kind: "avatar" | "banner") => Promise<UserProfile>;
   refreshSessions: () => Promise<void>;
   revokeSession: (sessionId: string) => Promise<void>;
   revokeOtherSessions: () => Promise<string>;
@@ -169,6 +180,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   updateMyProfile: async (patch) => {
     const updated = await profileUpdate(patch);
+    set({ user: updated });
+    return updated;
+  },
+
+  uploadProfileMedia: async (kind, fileName, bytes) => {
+    const updated = await profileUploadMedia(kind, fileName, bytes);
+    set({ user: updated });
+    return updated;
+  },
+
+  deleteProfileMedia: async (kind) => {
+    const updated = await profileDeleteMedia(kind);
     set({ user: updated });
     return updated;
   },

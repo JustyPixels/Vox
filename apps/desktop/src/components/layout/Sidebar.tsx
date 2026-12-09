@@ -273,7 +273,7 @@ export function Sidebar() {
                       type="text"
                       value={newDmUsername}
                       onChange={(e) => setNewDmUsername(e.target.value)}
-                      placeholder="Start DM (@username)"
+                      placeholder="Start DM (user#TAG)"
                       className="min-w-0 flex-1 rounded-[var(--vox-radius-sm)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-canvas)] px-2 py-1 text-xs text-[var(--vox-text-primary)] placeholder:text-[var(--vox-text-muted)] outline-none focus:border-[var(--vox-accent)]"
                     />
                     <Button type="submit" size="sm" variant="secondary" disabled={openingDm}>
@@ -305,6 +305,8 @@ export function Sidebar() {
                         >
                           <Avatar
                             name={dm.peer_display_name}
+                            userId={dm.peer_user_id}
+                            avatarKey={dm.peer_avatar_key}
                             size="sm"
                             status={
                               liveStatus === "online" ||
@@ -322,7 +324,10 @@ export function Sidebar() {
                               <NotificationBadge count={unread} />
                             </div>
                             <p className="truncate text-[11px] text-[var(--vox-text-muted)]">
-                              {dm.last_message_preview ?? `@${dm.peer_username}`}
+                              {dm.last_message_preview ??
+                                (dm.peer_tag
+                                  ? `${dm.peer_username}#${dm.peer_tag}`
+                                  : `@${dm.peer_username}`)}
                             </p>
                           </div>
                         </button>
@@ -604,6 +609,8 @@ export function Sidebar() {
             >
               <Avatar
                 name={effectiveUser.displayName}
+                userId={authUser?.id}
+                avatarKey={authUser?.avatar_key}
                 color={effectiveUser.color}
                 size="sm"
                 status={effectiveUser.status}
@@ -613,7 +620,8 @@ export function Sidebar() {
                   {effectiveUser.displayName}
                 </p>
                 <p className="truncate text-[11px] text-[var(--vox-text-muted)]">
-                  {effectiveUser.customStatus ?? effectiveUser.status}
+                  {effectiveUser.customStatus ??
+                    (authUser?.tag ? `${authUser.username}#${authUser.tag}` : effectiveUser.status)}
                 </p>
               </div>
             </button>

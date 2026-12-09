@@ -61,7 +61,7 @@ impl ScreenCaptureManager {
             source_id,
             width.clamp(320, 1920),
             height.clamp(180, 1080),
-            fps.clamp(5, 60),
+            fps.clamp(5, 30),
             share_audio,
             stop,
             video_channel,
@@ -263,7 +263,7 @@ mod win_capture {
     }
 
     fn capture_bgra_rect(src_hdc: HDC, x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
-        if w <= 0 || h <= 0 {
+        if src_hdc.is_invalid() || w <= 0 || h <= 0 || w > 8192 || h > 8192 {
             return None;
         }
         unsafe {
@@ -314,7 +314,7 @@ mod win_capture {
     }
 
     fn capture_window_bgra(hwnd: HWND, w: i32, h: i32) -> Option<Vec<u8>> {
-        if w <= 0 || h <= 0 {
+        if w <= 0 || h <= 0 || w > 8192 || h > 8192 {
             return None;
         }
         unsafe {
@@ -322,6 +322,9 @@ mod win_capture {
                 return None;
             }
             let screen_dc = GetDC(None);
+            if screen_dc.is_invalid() {
+                return None;
+            }
             let mem_dc = CreateCompatibleDC(Some(screen_dc));
             if mem_dc.is_invalid() {
                 ReleaseDC(None, screen_dc);
@@ -379,7 +382,8 @@ mod win_capture {
         dst_h: usize,
     ) -> Vec<u8> {
         let mut rgb = vec![0u8; dst_w * dst_h * 3];
-        if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        let expected = src_w.saturating_mul(src_h).saturating_mul(4);
+        if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 || bgra.len() < expected {
             return rgb;
         }
         for dy in 0..dst_h {
@@ -432,23 +436,25 @@ mod win_capture {
         let mut results = Vec::new();
         unsafe {
             let screen_dc = GetDC(None);
-            for mon in &monitors {
-                let w = mon.rect.right - mon.rect.left;
-                let h = mon.rect.bottom - mon.rect.top;
-                let thumb = capture_bgra_rect(screen_dc, mon.rect.left, mon.rect.top, w, h)
-                    .and_then(|bgra| make_thumbnail_data_url(&bgra, w, h));
-                results.push(ScreenSourceDto {
-                    id: format!("screen:{}", mon.index),
-                    kind: String::from("screen"),
-                    title: mon.name.clone(),
-                    app_name: Some(String::from("Entire Display")),
-                    pid: None,
-                    width: w.max(0) as u32,
-                    height: h.max(0) as u32,
-                    thumbnail_data_url: thumb,
-                });
+            if !screen_dc.is_invalid() {
+                for mon in &monitors {
+                    let w = mon.rect.right - mon.rect.left;
+                    let h = mon.rect.bottom - mon.rect.top;
+                    let thumb = capture_bgra_rect(screen_dc, mon.rect.left, mon.rect.top, w, h)
+                        .and_then(|bgra| make_thumbnail_data_url(&bgra, w, h));
+                    results.push(ScreenSourceDto {
+                        id: format!("screen:{}", mon.index),
+                        kind: String::from("screen"),
+                        title: mon.name.clone(),
+                        app_name: Some(String::from("Entire Display")),
+                        pid: None,
+                        width: w.max(0) as u32,
+                        height: h.max(0) as u32,
+                        thumbnail_data_url: thumb,
+                    });
+                }
+                ReleaseDC(None, screen_dc);
             }
-            ReleaseDC(None, screen_dc);
         }
 
         let mut win_ctx = EnumWindowCtx {
@@ -517,37 +523,42 @@ mod win_capture {
             std::thread::Builder::new()
                 .name(String::from("vox-screen-video"))
                 .spawn(move || {
-                    let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
-                    let w = mon.rect.right - mon.rect.left;
-                    let h = mon.rect.bottom - mon.rect.top;
-                    unsafe {
-                        let screen_dc = GetDC(None);
-                        while !stop_video.load(Ordering::Relaxed) {
-                            let started = Instant::now();
-                            if let Some(bgra) =
-                                capture_bgra_rect(screen_dc, mon.rect.left, mon.rect.top, w, h)
-                            {
-                                let rgb = scale_bgra_to_rgb(
-                                    &bgra,
-                                    w as usize,
-                                    h as usize,
-                                    target_w as usize,
-                                    target_h as usize,
-                                );
-                                if let Some(jpg) =
-                                    encode_jpeg_rgb(&rgb, target_w as u16, target_h as u16, 78)
-                                    && video_channel.send(InvokeResponseBody::Raw(jpg)).is_err()
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+                        let w = mon.rect.right - mon.rect.left;
+                        let h = mon.rect.bottom - mon.rect.top;
+                        unsafe {
+                            let screen_dc = GetDC(None);
+                            if screen_dc.is_invalid() {
+                                return;
+                            }
+                            while !stop_video.load(Ordering::Relaxed) {
+                                let started = Instant::now();
+                                if let Some(bgra) =
+                                    capture_bgra_rect(screen_dc, mon.rect.left, mon.rect.top, w, h)
                                 {
-                                    break;
+                                    let rgb = scale_bgra_to_rgb(
+                                        &bgra,
+                                        w as usize,
+                                        h as usize,
+                                        target_w as usize,
+                                        target_h as usize,
+                                    );
+                                    if let Some(jpg) =
+                                        encode_jpeg_rgb(&rgb, target_w as u16, target_h as u16, 78)
+                                        && video_channel.send(InvokeResponseBody::Raw(jpg)).is_err()
+                                    {
+                                        break;
+                                    }
+                                }
+                                let elapsed = started.elapsed();
+                                if elapsed < frame_interval {
+                                    std::thread::sleep(frame_interval - elapsed);
                                 }
                             }
-                            let elapsed = started.elapsed();
-                            if elapsed < frame_interval {
-                                std::thread::sleep(frame_interval - elapsed);
-                            }
+                            ReleaseDC(None, screen_dc);
                         }
-                        ReleaseDC(None, screen_dc);
-                    }
+                    }));
                 })
                 .map_err(|e| format!("Failed to start screen video thread: {e}"))?;
         } else if let Some(rest) = source_id.strip_prefix("window:") {
@@ -566,56 +577,65 @@ mod win_capture {
             std::thread::Builder::new()
                 .name(String::from("vox-window-video"))
                 .spawn(move || {
-                    let hwnd = HWND(hwnd_val as *mut core::ffi::c_void);
-                    let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
-                    while !stop_video.load(Ordering::Relaxed) {
-                        let started = Instant::now();
-                        let mut rect = RECT::default();
-                        let valid = unsafe {
-                            IsWindow(Some(hwnd)).as_bool() && GetWindowRect(hwnd, &mut rect).is_ok()
-                        };
-                        if !valid {
-                            break;
-                        }
-                        let w = rect.right - rect.left;
-                        let h = rect.bottom - rect.top;
-                        if w > 0
-                            && h > 0
-                            && let Some(bgra) = capture_window_bgra(hwnd, w, h)
-                        {
-                            let rgb = scale_bgra_to_rgb(
-                                &bgra,
-                                w as usize,
-                                h as usize,
-                                target_w as usize,
-                                target_h as usize,
-                            );
-                            if let Some(jpg) =
-                                encode_jpeg_rgb(&rgb, target_w as u16, target_h as u16, 78)
-                                && video_channel.send(InvokeResponseBody::Raw(jpg)).is_err()
-                            {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let hwnd = HWND(hwnd_val as *mut core::ffi::c_void);
+                        let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+                        while !stop_video.load(Ordering::Relaxed) {
+                            let started = Instant::now();
+                            let is_valid = unsafe { IsWindow(Some(hwnd)).as_bool() };
+                            if !is_valid {
                                 break;
                             }
+                            let is_minimized = unsafe { IsIconic(hwnd).as_bool() };
+                            if is_minimized {
+                                std::thread::sleep(Duration::from_millis(200));
+                                continue;
+                            }
+                            let mut rect = RECT::default();
+                            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                                let w = rect.right - rect.left;
+                                let h = rect.bottom - rect.top;
+                                if w > 0
+                                    && h > 0
+                                    && let Some(bgra) = capture_window_bgra(hwnd, w, h)
+                                {
+                                    let rgb = scale_bgra_to_rgb(
+                                        &bgra,
+                                        w as usize,
+                                        h as usize,
+                                        target_w as usize,
+                                        target_h as usize,
+                                    );
+                                    if let Some(jpg) =
+                                        encode_jpeg_rgb(&rgb, target_w as u16, target_h as u16, 78)
+                                        && video_channel.send(InvokeResponseBody::Raw(jpg)).is_err()
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                            let elapsed = started.elapsed();
+                            if elapsed < frame_interval {
+                                std::thread::sleep(frame_interval - elapsed);
+                            }
                         }
-                        let elapsed = started.elapsed();
-                        if elapsed < frame_interval {
-                            std::thread::sleep(frame_interval - elapsed);
-                        }
-                    }
+                    }));
                 })
                 .map_err(|e| format!("Failed to start window video thread: {e}"))?;
         } else {
             return Err(String::from("Unsupported capture source ID"));
         }
 
-        if share_audio {
-            start_loopback_audio(
+        if share_audio
+            && let Err(err) = start_loopback_audio(
                 target_pid,
                 stop,
                 Box::new(move |pcm_bytes| {
                     let _ = audio_channel.send(InvokeResponseBody::Raw(pcm_bytes));
                 }),
-            )?;
+            )
+        {
+            tracing::warn!(%err, "Native screen-share audio failed; continuing with video only");
         }
 
         Ok(())

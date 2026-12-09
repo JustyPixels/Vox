@@ -1,4 +1,5 @@
 import { cn } from "../../lib/cn";
+import { useProfileMediaUrl } from "../../lib/profileMedia";
 
 export type PresenceStatus = "online" | "idle" | "dnd" | "offline";
 export type AvatarSize = "xs" | "sm" | "md" | "lg";
@@ -6,6 +7,8 @@ export type AvatarSize = "xs" | "sm" | "md" | "lg";
 export interface AvatarProps {
   name: string;
   src?: string;
+  userId?: string;
+  avatarKey?: string;
   color?: string;
   size?: AvatarSize;
   status?: PresenceStatus;
@@ -30,12 +33,16 @@ const STATUS_DOT_CLASSES: Record<PresenceStatus, string> = {
 export function Avatar({
   name,
   src,
+  userId,
+  avatarKey,
   color = "#14b8a6",
   size = "md",
   status,
   isSpeaking = false,
   className,
 }: AvatarProps) {
+  const fetchedSrc = useProfileMediaUrl(userId, "avatar", avatarKey);
+  const resolvedSrc = src ?? fetchedSrc;
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
@@ -51,10 +58,10 @@ export function Avatar({
           isSpeaking &&
             "ring-2 ring-[var(--vox-success)] ring-offset-2 ring-offset-[var(--vox-bg-surface)]",
         )}
-        style={{ backgroundColor: src ? undefined : color }}
+        style={{ backgroundColor: resolvedSrc ? undefined : color }}
       >
-        {src ? (
-          <img src={src} alt={name} className="h-full w-full object-cover" />
+        {resolvedSrc ? (
+          <img src={resolvedSrc} alt={name} className="h-full w-full object-cover" />
         ) : (
           <span>{initials || "?"}</span>
         )}

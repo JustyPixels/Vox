@@ -4,6 +4,7 @@ import { AlertCircle, FileText, Hash, Paperclip, RefreshCw, SendHorizontal, X } 
 
 import { cn } from "../../lib/cn";
 import { type AttachmentDto, attachmentUpload } from "../../lib/ipc";
+import { playMessageSendSound } from "../../lib/sounds";
 import { useAuthStore } from "../../stores/authStore";
 import { useMessageStore } from "../../stores/messageStore";
 import { useThemeStore } from "../../stores/themeStore";
@@ -153,8 +154,10 @@ export function MessageView({ channelId, channelLabel }: MessageViewProps) {
       setReplyToId(null);
       setPendingAttachments([]);
       void sendMessage(channelId, trimmed, targetReply, attIds);
+      playMessageSendSound();
     } else {
       sendPreviewMessage(channelId, trimmed);
+      playMessageSendSound();
       setDraft("");
       setReplyToId(null);
     }
@@ -183,7 +186,7 @@ export function MessageView({ channelId, channelLabel }: MessageViewProps) {
   }
 
   return (
-    <div className="flex flex-1 flex-col min-w-0">
+    <div key={channelId} className="vox-animate-view flex flex-1 flex-col min-w-0">
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-4 py-4">
         <div className="mb-4 rounded-[var(--vox-radius-md)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-3.5 py-2.5 text-xs text-[var(--vox-text-secondary)] flex items-center justify-between gap-2">
           <div>
@@ -265,6 +268,8 @@ export function MessageView({ channelId, channelLabel }: MessageViewProps) {
                       >
                         <MessageCard
                           id={msg.id}
+                          authorId={msg.author_id}
+                          authorAvatarKey={msg.author_avatar_key}
                           authorName={msg.author_display_name}
                           timestamp={formatMessageTime(msg.created_at)}
                           content={msg.content}
@@ -314,50 +319,55 @@ export function MessageView({ channelId, channelLabel }: MessageViewProps) {
                 </div>
               ) : (
                 liveMessages.map((msg) => (
-                  <MessageCard
-                    key={msg.id}
-                    id={msg.id}
-                    authorName={msg.author_display_name}
-                    timestamp={formatMessageTime(msg.created_at)}
-                    content={msg.content}
-                    edited={msg.edited_at != null}
-                    compact={compactMode}
-                    canEdit={msg.author_id === user.id}
-                    canDelete={msg.author_id === user.id}
-                    replyTo={
-                      msg.reply_preview
-                        ? {
-                            authorName: msg.reply_preview.author_display_name,
-                            snippet: msg.reply_preview.content_preview,
-                          }
-                        : undefined
-                    }
-                    reactions={msg.reactions.map((r) => ({
-                      emoji: r.emoji,
-                      count: r.count,
-                      reactedByMe: r.reacted_by_me,
-                    }))}
-                    attachments={msg.attachments ?? []}
-                    onToggleReaction={(id, emoji) => {
-                      const existing = msg.reactions.find((r) => r.emoji === emoji);
-                      void toggleLiveReaction(
-                        channelId,
-                        id,
-                        emoji,
-                        Boolean(existing?.reacted_by_me),
-                      ).catch((err) => setActionError(String(err)));
-                    }}
-                    onReply={(id) => setReplyToId(id)}
-                    onEdit={(id, newContent) => {
-                      void editMessage(channelId, id, newContent).catch((err) =>
-                        setActionError(String(err)),
-                      );
-                    }}
-                    onDelete={(id) => {
-                      void deleteMessage(channelId, id).catch((err) => setActionError(String(err)));
-                    }}
-                    onCopy={handleCopy}
-                  />
+                  <div key={msg.id} className="vox-animate-msg">
+                    <MessageCard
+                      id={msg.id}
+                      authorId={msg.author_id}
+                      authorAvatarKey={msg.author_avatar_key}
+                      authorName={msg.author_display_name}
+                      timestamp={formatMessageTime(msg.created_at)}
+                      content={msg.content}
+                      edited={msg.edited_at != null}
+                      compact={compactMode}
+                      canEdit={msg.author_id === user.id}
+                      canDelete={msg.author_id === user.id}
+                      replyTo={
+                        msg.reply_preview
+                          ? {
+                              authorName: msg.reply_preview.author_display_name,
+                              snippet: msg.reply_preview.content_preview,
+                            }
+                          : undefined
+                      }
+                      reactions={msg.reactions.map((r) => ({
+                        emoji: r.emoji,
+                        count: r.count,
+                        reactedByMe: r.reacted_by_me,
+                      }))}
+                      attachments={msg.attachments ?? []}
+                      onToggleReaction={(id, emoji) => {
+                        const existing = msg.reactions.find((r) => r.emoji === emoji);
+                        void toggleLiveReaction(
+                          channelId,
+                          id,
+                          emoji,
+                          Boolean(existing?.reacted_by_me),
+                        ).catch((err) => setActionError(String(err)));
+                      }}
+                      onReply={(id) => setReplyToId(id)}
+                      onEdit={(id, newContent) => {
+                        void editMessage(channelId, id, newContent).catch((err) =>
+                          setActionError(String(err)),
+                        );
+                      }}
+                      onDelete={(id) => {
+                        void deleteMessage(channelId, id).catch((err) =>
+                          setActionError(String(err)),
+                        );
+                      }}
+                      onCopy={handleCopy}
+                    />
+                  </div>
                 ))
               )}
 
@@ -443,9 +453,18 @@ export function MessageView({ channelId, channelLabel }: MessageViewProps) {
           <div className="mb-1.5 text-[11px] text-emerald-400">Copied message text</div>
         )}
         {isLive && typingUsers.length > 0 && (
-          <div className="mb-1.5 text-[11px] text-[var(--vox-text-muted)]">
-            {typingUsers.map((t) => t.display_name).join(", ")}{" "}
-            {typingUsers.length === 1 ? "is" : "are"} typing...
+          <div className="mb-1.5 flex items-center gap-2 text-[11px] text-[var(--vox-text-muted)]">
+            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+              <span className="vox-typing-dot" />
+              <span className="vox-typing-dot" />
+              <span className="vox-typing-dot" />
+            </span>
+            <span>
+              <strong className="font-medium text-[var(--vox-text-secondary)]">
+                {typingUsers.map((t) => t.display_name).join(", ")}
+              </strong>{" "}
+              {typingUsers.length === 1 ? "is" : "are"} typing...
+            </span>
           </div>
         )}
 

@@ -330,6 +330,75 @@ pub async fn profile_update(
 }
 
 #[tauri::command]
+pub async fn profile_upload_media(
+    state: tauri::State<'_, DesktopState>,
+    kind: String,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<UserProfile, String> {
+    let session = require_active_session(&state).await?;
+    let updated = state
+        .http
+        .upload_profile_media(
+            &session.server_url,
+            &session.access_token,
+            &kind,
+            file_name,
+            bytes,
+        )
+        .await?;
+
+    let mut guard = state.session.write().await;
+    if let Some(active) = guard.as_mut() {
+        active.user = updated.clone();
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn profile_delete_media(
+    state: tauri::State<'_, DesktopState>,
+    kind: String,
+) -> Result<UserProfile, String> {
+    let session = require_active_session(&state).await?;
+    let updated = state
+        .http
+        .delete_profile_media(&session.server_url, &session.access_token, &kind)
+        .await?;
+
+    let mut guard = state.session.write().await;
+    if let Some(active) = guard.as_mut() {
+        active.user = updated.clone();
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn profile_fetch_media(
+    state: tauri::State<'_, DesktopState>,
+    user_id: Uuid,
+    kind: String,
+) -> Result<String, String> {
+    let session = require_active_session(&state).await?;
+    state
+        .http
+        .fetch_profile_media_data_url(&session.server_url, &session.access_token, user_id, &kind)
+        .await
+}
+
+#[tauri::command]
+pub async fn profile_get_public(
+    state: tauri::State<'_, DesktopState>,
+    user_id: Uuid,
+) -> Result<vox_protocol::PublicUserProfile, String> {
+    let session = require_active_session(&state).await?;
+    state
+        .http
+        .get_public_profile(&session.server_url, &session.access_token, user_id)
+        .await
+}
+
+#[tauri::command]
 pub async fn sessions_list(
     state: tauri::State<'_, DesktopState>,
 ) -> Result<Vec<SessionSummary>, String> {

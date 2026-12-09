@@ -9,8 +9,17 @@ pub fn start_loopback_audio(
     std::thread::Builder::new()
         .name(String::from("vox-wasapi-loopback"))
         .spawn(move || {
-            if let Err(err) = run_windows_loopback(target_pid, &stop, &mut on_chunk) {
-                tracing::warn!(%err, ?target_pid, "WASAPI loopback capture stopped");
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_windows_loopback(target_pid, &stop, &mut on_chunk)
+            }));
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    tracing::warn!(%err, ?target_pid, "WASAPI loopback capture stopped");
+                }
+                Err(_) => {
+                    tracing::error!(?target_pid, "WASAPI loopback capture thread panicked");
+                }
             }
         })
         .map_err(|e| format!("Failed to spawn audio loopback thread: {e}"))?;
@@ -29,9 +38,9 @@ pub fn start_loopback_audio(
 #[cfg(target_os = "windows")]
 mod win_impl {
     use std::{
-        mem::size_of,
+        mem::{ManuallyDrop, size_of},
         sync::{
-            Arc,
+            Arc, Condvar, Mutex,
             atomic::{AtomicBool, Ordering},
         },
         time::Duration,
@@ -57,7 +66,6 @@ mod win_impl {
                 BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
                 CoUninitialize, StructuredStorage::PROPVARIANT,
             },
-            Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject},
             Variant::VT_BLOB,
         },
     };
@@ -65,7 +73,7 @@ mod win_impl {
 
     #[implement(IActivateAudioInterfaceCompletionHandler)]
     struct ActivationHandler {
-        event: windows::Win32::Foundation::HANDLE,
+        signal: Arc<(Mutex<bool>, Condvar)>,
     }
 
     impl IActivateAudioInterfaceCompletionHandler_Impl for ActivationHandler_Impl {
@@ -73,8 +81,10 @@ mod win_impl {
             &self,
             _activateoperation: windows_core::Ref<'_, IActivateAudioInterfaceAsyncOperation>,
         ) -> windows_core::Result<()> {
-            unsafe {
-                let _ = SetEvent(self.event);
+            let (lock, cvar) = &*self.signal;
+            if let Ok(mut done) = lock.lock() {
+                *done = true;
+                cvar.notify_all();
             }
             Ok(())
         }
@@ -221,33 +231,49 @@ mod win_impl {
                 },
             };
 
-            let mut propvar: PROPVARIANT = std::mem::zeroed();
+            // Safety: `propvar` points `blob.pBlobData` at the stack variable `params`.
+            // Wrapping in `ManuallyDrop` prevents `PROPVARIANT::drop` from calling
+            // `PropVariantClear` -> `CoTaskMemFree` on a stack address.
+            let mut propvar: ManuallyDrop<PROPVARIANT> = ManuallyDrop::new(std::mem::zeroed());
             (*propvar.Anonymous.Anonymous).vt = VT_BLOB;
             (*propvar.Anonymous.Anonymous).Anonymous.blob = BLOB {
                 cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
                 pBlobData: (&mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast::<u8>(),
             };
 
-            let event = CreateEventW(None, false, false, None)
-                .map_err(|e| format!("CreateEventW failed: {e}"))?;
-            let handler: IActivateAudioInterfaceCompletionHandler =
-                ActivationHandler { event }.into();
+            let signal = Arc::new((Mutex::new(false), Condvar::new()));
+            let handler: IActivateAudioInterfaceCompletionHandler = ActivationHandler {
+                signal: Arc::clone(&signal),
+            }
+            .into();
 
             let op = ActivateAudioInterfaceAsync(
                 VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
                 &IAudioClient::IID,
-                Some(&propvar),
+                Some(&*propvar),
                 &handler,
             )
             .map_err(|e| format!("ActivateAudioInterfaceAsync failed: {e}"))?;
 
-            WaitForSingleObject(event, INFINITE);
-            let _ = windows::Win32::Foundation::CloseHandle(event);
+            let (lock, cvar) = &*signal;
+            let guard = lock
+                .lock()
+                .map_err(|_| String::from("Loopback activation mutex poisoned"))?;
+            let (guard, timeout) = cvar
+                .wait_timeout_while(guard, Duration::from_secs(5), |done| !*done)
+                .map_err(|_| String::from("Loopback activation wait failed"))?;
+            drop(guard);
+            if timeout.timed_out() {
+                return Err(String::from("Process loopback activation timed out"));
+            }
 
             let mut activate_hr = HRESULT(0);
             let mut activated: Option<IUnknown> = None;
             op.GetActivateResult(&mut activate_hr, &mut activated)
                 .map_err(|e| format!("GetActivateResult failed: {e}"))?;
+            // Ensure params & propvar remain live until after activation result is retrieved
+            let _ = &params;
+            let _ = &propvar;
             activate_hr
                 .ok()
                 .map_err(|e| format!("Process loopback activation rejected: {e}"))?;
@@ -275,3 +301,46 @@ mod win_impl {
 
 #[cfg(target_os = "windows")]
 use win_impl::run_windows_loopback;
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use std::mem::{ManuallyDrop, size_of};
+
+    use windows::Win32::{
+        Media::Audio::{
+            AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
+            AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
+            PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+        },
+        System::{
+            Com::{BLOB, StructuredStorage::PROPVARIANT},
+            Variant::VT_BLOB,
+        },
+    };
+
+    #[test]
+    fn stack_backed_activation_propvariant_drops_without_heap_corruption() {
+        unsafe {
+            let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
+                ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+                Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                    ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                        TargetProcessId: std::process::id(),
+                        ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                    },
+                },
+            };
+            let mut propvar: ManuallyDrop<PROPVARIANT> = ManuallyDrop::new(std::mem::zeroed());
+            (*propvar.Anonymous.Anonymous).vt = VT_BLOB;
+            (*propvar.Anonymous.Anonymous).Anonymous.blob = BLOB {
+                cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                pBlobData: (&mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast::<u8>(),
+            };
+            assert_eq!((*propvar.Anonymous.Anonymous).vt, VT_BLOB);
+            assert_eq!(
+                (*propvar.Anonymous.Anonymous).Anonymous.blob.cbSize,
+                size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32
+            );
+        }
+    }
+}

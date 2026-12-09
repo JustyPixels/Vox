@@ -1,13 +1,14 @@
 use std::time::Duration;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use reqwest::Client;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 use vox_protocol::{
     ApiErrorEnvelope, AuthTokensResponse, ForgotPasswordRequest, GenericMessageResponse,
-    LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest, RegisterResponse,
-    ResendVerificationRequest, ResetPasswordRequest, ServerInfoResponse, SessionSummary,
-    UpdateProfileRequest, UserProfile, VerifyEmailRequest,
+    LoginRequest, LogoutRequest, PublicUserProfile, RefreshRequest, RegisterRequest,
+    RegisterResponse, ResendVerificationRequest, ResetPasswordRequest, ServerInfoResponse,
+    SessionSummary, UpdateProfileRequest, UserProfile, VerifyEmailRequest,
 };
 
 #[derive(Debug, Clone)]
@@ -361,6 +362,114 @@ impl AuthHttpClient {
             .send()
             .await
             .map_err(|e| format!("Profile update failed: {e}"))?;
+        Self::parse_response(resp).await
+    }
+
+    pub async fn upload_profile_media(
+        &self,
+        base_url: &str,
+        access_token: &str,
+        kind: &str,
+        file_name: String,
+        bytes: Vec<u8>,
+    ) -> Result<UserProfile, String> {
+        let endpoint = match kind {
+            "avatar" => "/api/v1/users/me/avatar",
+            "banner" => "/api/v1/users/me/banner",
+            _ => return Err(String::from("Unsupported profile media kind.")),
+        };
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(file_name);
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let resp = self
+            .http
+            .post(format!("{base_url}{endpoint}"))
+            .bearer_auth(access_token)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| format!("Profile media upload failed: {e}"))?;
+        Self::parse_response(resp).await
+    }
+
+    pub async fn delete_profile_media(
+        &self,
+        base_url: &str,
+        access_token: &str,
+        kind: &str,
+    ) -> Result<UserProfile, String> {
+        let endpoint = match kind {
+            "avatar" => "/api/v1/users/me/avatar",
+            "banner" => "/api/v1/users/me/banner",
+            _ => return Err(String::from("Unsupported profile media kind.")),
+        };
+        let resp = self
+            .http
+            .delete(format!("{base_url}{endpoint}"))
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| format!("Profile media removal failed: {e}"))?;
+        Self::parse_response(resp).await
+    }
+
+    pub async fn fetch_profile_media_data_url(
+        &self,
+        base_url: &str,
+        access_token: &str,
+        user_id: Uuid,
+        kind: &str,
+    ) -> Result<String, String> {
+        let endpoint = match kind {
+            "avatar" => format!("/api/v1/users/{user_id}/media/avatar"),
+            "banner" => format!("/api/v1/users/{user_id}/media/banner"),
+            _ => return Err(String::from("Unsupported profile media kind.")),
+        };
+        let resp = self
+            .http
+            .get(format!("{base_url}{endpoint}"))
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch profile media: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Profile media unavailable (HTTP {})",
+                resp.status()
+            ));
+        }
+        let mime = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("image/png")
+            .split(';')
+            .next()
+            .unwrap_or("image/png")
+            .trim()
+            .to_string();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed reading profile media bytes: {e}"))?;
+        Ok(format!(
+            "data:{mime};base64,{}",
+            BASE64_STANDARD.encode(&bytes)
+        ))
+    }
+
+    pub async fn get_public_profile(
+        &self,
+        base_url: &str,
+        access_token: &str,
+        user_id: Uuid,
+    ) -> Result<PublicUserProfile, String> {
+        let resp = self
+            .http
+            .get(format!("{base_url}/api/v1/users/{user_id}/profile"))
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch public profile: {e}"))?;
         Self::parse_response(resp).await
     }
 

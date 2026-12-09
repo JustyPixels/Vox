@@ -16,4 +16,5 @@ export { ServerIcon, type ServerIconProps } from "./ServerIcon";
 export { EmptyState, ErrorState, LoadingState } from "./StateViews";
 export { Switch, type SwitchProps } from "./Switch";
 export { Tooltip, VoxTooltipProvider, type TooltipProps } from "./Tooltip";
+export { type ProfileCardSubject, UserProfileModal } from "./UserProfileModal";
 export { VoiceControls, type VoiceControlsProps } from "./VoiceControls";

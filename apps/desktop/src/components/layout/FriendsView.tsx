@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "../../lib/cn";
+import { formatUserHandle } from "../../lib/profileMedia";
 import { PREVIEW_FRIENDS } from "../../mock/previewData";
 import { useAuthStore } from "../../stores/authStore";
 import { useFriendsStore } from "../../stores/friendsStore";
@@ -28,6 +29,8 @@ import {
   LoadingState,
   Modal,
   type PresenceStatus,
+  type ProfileCardSubject,
+  UserProfileModal,
 } from "../ui";
 
 const TAB_ITEMS: { value: FriendsTab; label: string }[] = [
@@ -67,6 +70,7 @@ export function FriendsView() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [selectedProfile, setSelectedProfile] = useState<ProfileCardSubject | null>(null);
 
   if (!isLive && viewMode === "loading") {
     return <LoadingState label="Loading friends list..." />;
@@ -205,22 +209,42 @@ export function FriendsView() {
               key={friend.user_id}
               className="flex items-center justify-between gap-3 py-3 px-2 rounded-[var(--vox-radius-sm)] hover:bg-[var(--vox-bg-hover)] transition-colors"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedProfile({
+                    userId: friend.user_id,
+                    username: friend.username,
+                    tag: friend.tag,
+                    displayName: friend.display_name,
+                    avatarKey: friend.avatar_key,
+                    bannerKey: friend.banner_key,
+                    bio: friend.bio,
+                    status: friend.status,
+                    customStatus: friend.custom_status,
+                  })
+                }
+                className="flex items-center gap-3 min-w-0 cursor-pointer text-left"
+              >
                 <Avatar
                   name={friend.display_name}
+                  userId={friend.user_id}
+                  avatarKey={friend.avatar_key}
                   size="md"
                   status={(friend.status as PresenceStatus) || "offline"}
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-semibold">{friend.display_name}</span>
-                    <span className="text-xs text-[var(--vox-text-muted)]">@{friend.username}</span>
+                    <span className="text-xs text-[var(--vox-text-muted)]">
+                      {formatUserHandle(friend.username, friend.tag)}
+                    </span>
                   </div>
                   <p className="truncate text-xs text-[var(--vox-text-secondary)]">
                     {friend.custom_status ?? friend.status}
                   </p>
                 </div>
-              </div>
+              </button>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   variant="secondary"
@@ -292,13 +316,15 @@ export function FriendsView() {
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar
                         name={req.display_name}
+                        userId={req.user_id}
+                        avatarKey={req.avatar_key}
                         size="md"
                         status={(req.status as PresenceStatus) || "offline"}
                       />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{req.display_name}</p>
                         <p className="truncate text-xs text-[var(--vox-text-muted)]">
-                          @{req.username} · Incoming request
+                          {formatUserHandle(req.username, req.tag)} · Incoming request
                         </p>
                       </div>
                     </div>
@@ -345,13 +371,15 @@ export function FriendsView() {
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar
                         name={req.display_name}
+                        userId={req.user_id}
+                        avatarKey={req.avatar_key}
                         size="md"
                         status={(req.status as PresenceStatus) || "offline"}
                       />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{req.display_name}</p>
                         <p className="truncate text-xs text-[var(--vox-text-muted)]">
-                          @{req.username} · Outgoing request
+                          {formatUserHandle(req.username, req.tag)} · Outgoing request
                         </p>
                       </div>
                     </div>
@@ -533,15 +561,15 @@ export function FriendsView() {
         title={isLive ? "Add Friend" : "Add Friend (Preview)"}
         description={
           isLive
-            ? "Enter a Vox username to send a friend request."
+            ? "Enter a Username#TAG (or unique username) to send a friend request."
             : "Friend requests require an authenticated Vox server connection."
         }
       >
         {isLive ? (
           <form onSubmit={handleSendFriendRequest} className="space-y-3">
             <Input
-              label="Username"
-              placeholder="e.g. alice"
+              label="Username#TAG"
+              placeholder="e.g. alex#4829"
               value={friendUsername}
               onChange={(e) => setFriendUsername(e.target.value)}
             />
@@ -575,6 +603,13 @@ export function FriendsView() {
           </p>
         )}
       </Modal>
+      <UserProfileModal
+        subject={selectedProfile}
+        open={selectedProfile != null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedProfile(null);
+        }}
+      />
     </div>
   );
 }

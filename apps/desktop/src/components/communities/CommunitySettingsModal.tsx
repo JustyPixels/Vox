@@ -3,6 +3,7 @@ import { Copy, Hash, Plus, Shield, Trash2, UserMinus, Users, Volume2 } from "luc
 
 import { cn } from "../../lib/cn";
 import { type CommunityDetails, formatError, hasPermission, VOX_PERMISSIONS } from "../../lib/ipc";
+import { formatUserHandle } from "../../lib/profileMedia";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -17,8 +18,11 @@ const PERMISSION_FLAGS: { bit: number; label: string }[] = [
   { bit: VOX_PERMISSIONS.MANAGE_MEMBERS, label: "Manage Members (Kick)" },
   { bit: VOX_PERMISSIONS.CREATE_INVITE, label: "Create Invites" },
   { bit: VOX_PERMISSIONS.SEND_MESSAGES, label: "Send Messages" },
+  { bit: VOX_PERMISSIONS.ATTACH_FILES, label: "Attach Files" },
   { bit: VOX_PERMISSIONS.CONNECT_VOICE, label: "Connect to Voice" },
   { bit: VOX_PERMISSIONS.SPEAK, label: "Speak in Voice" },
+  { bit: VOX_PERMISSIONS.SHARE_SCREEN, label: "Share Screen" },
+  { bit: VOX_PERMISSIONS.USE_CAMERA, label: "Use Camera" },
 ];
 
 export function CommunitySettingsModal({
@@ -39,6 +43,7 @@ export function CommunitySettingsModal({
     createChannel,
     deleteChannel,
     createRole,
+    updateRole,
     deleteRole,
     toggleMemberRole,
     kickMember,
@@ -54,8 +59,15 @@ export function CommunitySettingsModal({
   const [newChannelKind, setNewChannelKind] = useState<"text" | "voice">("text");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRolePerms, setNewRolePerms] = useState<number>(
-    VOX_PERMISSIONS.SEND_MESSAGES | VOX_PERMISSIONS.CONNECT_VOICE | VOX_PERMISSIONS.SPEAK,
+    VOX_PERMISSIONS.SEND_MESSAGES |
+      VOX_PERMISSIONS.ATTACH_FILES |
+      VOX_PERMISSIONS.CONNECT_VOICE |
+      VOX_PERMISSIONS.SPEAK |
+      VOX_PERMISSIONS.SHARE_SCREEN |
+      VOX_PERMISSIONS.USE_CAMERA,
   );
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [editingRolePerms, setEditingRolePerms] = useState<number>(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -293,27 +305,101 @@ export function CommunitySettingsModal({
                 </form>
               )}
 
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {details.roles.map((role) => (
-                  <div
-                    key={role.id}
-                    className="flex items-center justify-between rounded-[var(--vox-radius-sm)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-3 py-2 text-xs"
-                  >
-                    <span className="flex items-center gap-2 font-medium">
-                      <Shield className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
-                      {role.name}
-                    </span>
-                    {!role.is_default && hasPermission(perms, VOX_PERMISSIONS.MANAGE_ROLES) && (
-                      <Button
-                        variant="icon"
-                        aria-label={`Delete role ${role.name}`}
-                        onClick={() => void deleteRole(details.community.id, role.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-[var(--vox-danger)]" />
-                      </Button>
-                    )}
-                  </div>
-                ))}
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {details.roles.map((role) => {
+                  const isEditing = editingRoleId === role.id;
+                  const canManageRoles = hasPermission(perms, VOX_PERMISSIONS.MANAGE_ROLES);
+                  return (
+                    <div
+                      key={role.id}
+                      className="rounded-[var(--vox-radius-sm)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-3 py-2 text-xs space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 font-medium">
+                          <Shield className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
+                          {role.name}
+                          {role.is_default && (
+                            <span className="text-[10px] text-[var(--vox-text-muted)]">
+                              (Default)
+                            </span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {canManageRoles && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingRoleId(null);
+                                } else {
+                                  setEditingRoleId(role.id);
+                                  setEditingRolePerms(role.permissions);
+                                }
+                              }}
+                            >
+                              {isEditing ? "Close" : "Edit Permissions"}
+                            </Button>
+                          )}
+                          {!role.is_default && canManageRoles && (
+                            <Button
+                              variant="icon"
+                              aria-label={`Delete role ${role.name}`}
+                              onClick={() => void deleteRole(details.community.id, role.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-[var(--vox-danger)]" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      {isEditing && canManageRoles && (
+                        <div className="space-y-2 border-t border-[var(--vox-border-subtle)] pt-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            {PERMISSION_FLAGS.map((flag) => {
+                              const enabled = (editingRolePerms & flag.bit) === flag.bit;
+                              return (
+                                <label
+                                  key={flag.bit}
+                                  className="flex items-center justify-between rounded border border-[var(--vox-border-subtle)] px-2.5 py-1.5"
+                                >
+                                  <span>{flag.label}</span>
+                                  <Switch
+                                    checked={enabled}
+                                    onCheckedChange={(on) =>
+                                      setEditingRolePerms((prev) =>
+                                        on ? prev | flag.bit : prev & ~flag.bit,
+                                      )
+                                    }
+                                  />
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <div className="flex justify-end">
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => {
+                                setError(null);
+                                void updateRole(details.community.id, role.id, {
+                                  permissions: editingRolePerms,
+                                })
+                                  .then(() => setEditingRoleId(null))
+                                  .catch((err) =>
+                                    setError(
+                                      formatError(err, "Failed to update role permissions."),
+                                    ),
+                                  );
+                              }}
+                            >
+                              Save Role Permissions
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -333,7 +419,9 @@ export function CommunitySettingsModal({
                         <span className="text-[10px] text-[var(--vox-accent)]">Owner</span>
                       )}
                     </p>
-                    <p className="text-[var(--vox-text-muted)]">@{m.username}</p>
+                    <p className="text-[var(--vox-text-muted)]">
+                      {formatUserHandle(m.username, m.tag)}
+                    </p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {hasPermission(perms, VOX_PERMISSIONS.MANAGE_ROLES) &&

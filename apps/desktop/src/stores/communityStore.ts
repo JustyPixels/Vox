@@ -21,6 +21,7 @@ import {
   membersRemoveRole,
   rolesCreate,
   rolesDelete,
+  rolesUpdate,
 } from "../lib/ipc";
 
 interface CommunityState {
@@ -47,6 +48,11 @@ interface CommunityState {
   ) => Promise<void>;
   deleteChannel: (communityId: string, channelId: string) => Promise<void>;
   createRole: (communityId: string, name: string, permissions: number) => Promise<void>;
+  updateRole: (
+    communityId: string,
+    roleId: string,
+    patch: { name?: string; permissions?: number },
+  ) => Promise<void>;
   deleteRole: (communityId: string, roleId: string) => Promise<void>;
   toggleMemberRole: (
     communityId: string,
@@ -144,6 +150,11 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
 
   createRole: async (communityId, name, permissions) => {
     await rolesCreate(communityId, { name, permissions });
+    await get().loadCommunityDetails(communityId);
+  },
+
+  updateRole: async (communityId, roleId, patch) => {
+    await rolesUpdate(roleId, patch);
     await get().loadCommunityDetails(communityId);
   },
 

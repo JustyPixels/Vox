@@ -3,5 +3,14 @@
   "identifier": "default",
   "description": "Deny-by-default baseline capability for the main Vox window",
   "windows": ["main"],
-  "permissions": ["core:default", "global-shortcut:default", "notification:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized",
+    "global-shortcut:default",
+    "notification:default"
+  ]
 }
