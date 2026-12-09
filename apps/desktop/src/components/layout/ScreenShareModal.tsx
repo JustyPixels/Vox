@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Monitor, RefreshCw, Volume2 } from "lucide-react";
 
 import { formatError, screenListSources, type ScreenSourceDto } from "../../lib/ipc";
@@ -33,10 +33,15 @@ export function ScreenShareModal({
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshingRef = useRef(false);
 
-  const loadSources = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadSources = useCallback(async (silent = false) => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const list = await screenListSources();
       setSources(list);
@@ -46,23 +51,37 @@ export function ScreenShareModal({
         if (prev && list.some((s) => s.id === prev)) return prev;
         return firstWin?.id ?? firstScr?.id ?? null;
       });
-      if (!firstWin && firstScr) {
+      if (!silent && !firstWin && firstScr) {
         setTab("screen");
       }
     } catch (err) {
-      setError(formatError(err, "Failed to enumerate screens and applications."));
+      if (!silent) {
+        setError(formatError(err, "Failed to enumerate screens and applications."));
+      }
     } finally {
-      setLoading(false);
+      refreshingRef.current = false;
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setResolution(defaultResolution || "1080p30");
-      setShareAudio(defaultAudio);
-      void loadSources();
-    }
-  }, [open, defaultResolution, defaultAudio, loadSources]);
+    if (!open) return;
+    setResolution(defaultResolution || "1080p30");
+    setShareAudio(defaultAudio);
+    void loadSources(false);
+
+    const timer = window.setInterval(() => {
+      if (!starting) {
+        void loadSources(true);
+      }
+    }, 2500);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [open, defaultResolution, defaultAudio, starting, loadSources]);
 
   const filtered = useMemo(
     () => sources.filter((s) => (tab === "screen" ? s.kind === "screen" : s.kind === "window")),
@@ -136,10 +155,21 @@ export function ScreenShareModal({
             </button>
           </div>
 
-          <Button variant="ghost" size="sm" onClick={() => void loadSources()} disabled={loading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Auto-updating
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void loadSources(false)}
+              disabled={loading}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </Button>
+          </div>
         </div>
 
         {error && (

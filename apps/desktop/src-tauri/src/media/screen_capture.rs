@@ -278,6 +278,8 @@ mod win_capture {
             }
             let old = SelectObject(mem_dc, bmp.into());
             let ok = BitBlt(mem_dc, 0, 0, w, h, Some(src_hdc), x, y, SRCCOPY).is_ok();
+            // Windows GDI requires the bitmap to be deselected from mem_dc before GetDIBits
+            SelectObject(mem_dc, old);
             let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
             if ok {
                 let mut bmi = BITMAPINFO::default();
@@ -302,7 +304,6 @@ mod win_capture {
             } else {
                 pixels.clear();
             }
-            SelectObject(mem_dc, old);
             let _ = DeleteObject(bmp.into());
             let _ = DeleteDC(mem_dc);
             if pixels.is_empty() {
@@ -313,7 +314,13 @@ mod win_capture {
         }
     }
 
-    fn capture_window_bgra(hwnd: HWND, w: i32, h: i32) -> Option<Vec<u8>> {
+    fn buffer_has_visible_pixels(bgra: &[u8]) -> bool {
+        bgra.chunks_exact(4)
+            .step_by(97)
+            .any(|px| px[0] != 0 || px[1] != 0 || px[2] != 0)
+    }
+
+    fn capture_window_bgra(hwnd: HWND, rect: RECT, w: i32, h: i32) -> Option<Vec<u8>> {
         if w <= 0 || h <= 0 || w > 8192 || h > 8192 {
             return None;
         }
@@ -338,6 +345,8 @@ mod win_capture {
             }
             let old = SelectObject(mem_dc, bmp.into());
             let ok = PrintWindow(hwnd, mem_dc, PRINT_WINDOW_FLAGS(2)).as_bool();
+            // Deselect bitmap before calling GetDIBits per Win32 GDI contract
+            SelectObject(mem_dc, old);
             let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
             if ok {
                 let mut bmi = BITMAPINFO::default();
@@ -362,19 +371,21 @@ mod win_capture {
             } else {
                 pixels.clear();
             }
-            SelectObject(mem_dc, old);
             let _ = DeleteObject(bmp.into());
             let _ = DeleteDC(mem_dc);
-            ReleaseDC(None, screen_dc);
-            if pixels.is_empty() {
-                None
-            } else {
+
+            let result = if !pixels.is_empty() && buffer_has_visible_pixels(&pixels) {
                 Some(pixels)
-            }
+            } else {
+                // Fallback for GPU-accelerated/DirectX windows where PrintWindow returns black
+                capture_bgra_rect(screen_dc, rect.left, rect.top, w, h)
+            };
+            ReleaseDC(None, screen_dc);
+            result
         }
     }
 
-    fn scale_bgra_to_rgb(
+    pub(super) fn scale_bgra_to_rgb(
         bgra: &[u8],
         src_w: usize,
         src_h: usize,
@@ -402,7 +413,7 @@ mod win_capture {
         rgb
     }
 
-    fn encode_jpeg_rgb(rgb: &[u8], w: u16, h: u16, quality: u8) -> Option<Vec<u8>> {
+    pub(super) fn encode_jpeg_rgb(rgb: &[u8], w: u16, h: u16, quality: u8) -> Option<Vec<u8>> {
         let mut out = Vec::with_capacity((w as usize) * (h as usize) / 2);
         let encoder = jpeg_encoder::Encoder::new(&mut out, quality);
         encoder
@@ -468,10 +479,10 @@ mod win_capture {
             );
         }
 
-        for (hwnd, pid, title, app_name, rect) in win_ctx.out.into_iter().take(24) {
+        for (hwnd, pid, title, app_name, rect) in win_ctx.out.into_iter().take(48) {
             let w = rect.right - rect.left;
             let h = rect.bottom - rect.top;
-            let thumb = capture_window_bgra(hwnd, w, h)
+            let thumb = capture_window_bgra(hwnd, rect, w, h)
                 .and_then(|bgra| make_thumbnail_data_url(&bgra, w, h));
             results.push(ScreenSourceDto {
                 id: format!("window:{}:{}", hwnd.0 as isize, pid),
@@ -597,7 +608,7 @@ mod win_capture {
                                 let h = rect.bottom - rect.top;
                                 if w > 0
                                     && h > 0
-                                    && let Some(bgra) = capture_window_bgra(hwnd, w, h)
+                                    && let Some(bgra) = capture_window_bgra(hwnd, rect, w, h)
                                 {
                                     let rgb = scale_bgra_to_rgb(
                                         &bgra,
@@ -644,3 +655,24 @@ mod win_capture {
 
 #[cfg(target_os = "windows")]
 use win_capture::{list_sources_impl, start_capture_impl};
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::win_capture::{encode_jpeg_rgb, scale_bgra_to_rgb};
+
+    #[test]
+    fn scale_and_encode_produces_valid_jpeg() {
+        let mut bgra = vec![0u8; 4 * 4 * 4];
+        for px in bgra.chunks_exact_mut(4) {
+            px[0] = 200; // B
+            px[1] = 120; // G
+            px[2] = 40; // R
+            px[3] = 255; // A
+        }
+        let rgb = scale_bgra_to_rgb(&bgra, 4, 4, 8, 8);
+        assert_eq!(rgb.len(), 8 * 8 * 3);
+        let jpg = encode_jpeg_rgb(&rgb, 8, 8, 75).expect("jpeg encode should succeed");
+        assert!(jpg.len() > 16);
+        assert_eq!(&jpg[0..3], &[0xFF, 0xD8, 0xFF]);
+    }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, Maximize2, Minimize2, Monitor, Radio, ShieldCheck, Video } from "lucide-react";
+import { Maximize2, Minimize2, Monitor, Radio, ShieldCheck, Video } from "lucide-react";
 
 import { isTauriRuntime } from "../../lib/ipc";
 import type { SfuVideoTrackInfo } from "../../lib/sfuClient";
@@ -9,7 +9,7 @@ import { useVoiceStore } from "../../stores/voiceStore";
 import { Avatar, VoiceControls } from "../ui";
 import { ScreenShareModal } from "./ScreenShareModal";
 
-function TrackVideo({ info }: { info: SfuVideoTrackInfo }) {
+function TrackVideo({ info, contain = false }: { info: SfuVideoTrackInfo; contain?: boolean }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -37,7 +37,7 @@ function TrackVideo({ info }: { info: SfuVideoTrackInfo }) {
       autoPlay
       playsInline
       muted={info.isLocal}
-      className="h-full w-full object-cover"
+      className={`h-full w-full ${contain ? "object-contain" : "object-cover"}`}
     />
   );
 }
@@ -176,7 +176,7 @@ function ScreenTile({
         spotlighted ? "w-full max-w-4xl aspect-video" : "w-72 sm:w-80 aspect-video"
       }`}
     >
-      <TrackVideo info={info} />
+      <TrackVideo info={info} contain />
       <button
         type="button"
         onClick={onToggleSpotlight}
@@ -224,10 +224,6 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
     deafened: liveDeafened,
     cameraOn: liveCameraOn,
     screenSharing: liveScreenSharing,
-    diagnostics,
-    upgradeNotice,
-    error: voiceError,
-    clearError,
     setParticipantVolume,
     toggleMute: toggleLiveMute,
     toggleDeafen: toggleLiveDeafen,
@@ -253,7 +249,6 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
   };
 
   if (sfuSession || activeCall) {
-    const isSfu = Boolean(sfuSession);
     const participants: StageParticipant[] =
       sfuSession?.mode === "channel" && sfuSession.channelId
         ? (voiceChannelStates[sfuSession.channelId]?.participants ?? [])
@@ -274,72 +269,6 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
 
     return (
       <div className="flex flex-1 flex-col justify-between bg-[var(--vox-bg-surface)] p-6 gap-4 overflow-y-auto">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-[var(--vox-text-secondary)]">
-            <Radio className="h-4 w-4 text-[var(--vox-success)]" />
-            {isSfu && sfuSession ? (
-              <span>
-                LiveKit SFU — {sfuSession.channelName}
-                {sfuSession.communityName ? ` (${sfuSession.communityName})` : ""}
-              </span>
-            ) : (
-              <span>P2P Voice Call — {channelName}</span>
-            )}
-          </div>
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-3 py-1 text-xs text-[var(--vox-text-secondary)]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
-            {isSfu && sfuSession ? (
-              <span>
-                LiveKit SFU · {sfuSession.connectionState} ({participants.length} connected)
-              </span>
-            ) : (
-              <span>
-                Direct P2P WebRTC · Opus 48kHz ·{" "}
-                {diagnostics?.relay_only ? "TURN Relay" : "P2P ICE"} ({participants.length}/
-                {activeCall?.max_p2p_participants ?? 3})
-              </span>
-            )}
-          </div>
-        </div>
-
-        {voiceError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-[var(--vox-radius-md)] border border-[var(--vox-danger)]/40 bg-[var(--vox-danger)]/10 px-3.5 py-2 text-xs text-[var(--vox-danger)]"
-          >
-            <span>{voiceError}</span>
-            <button
-              type="button"
-              onClick={clearError}
-              className="underline hover:opacity-80 shrink-0 cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {upgradeNotice && (
-          <div className="rounded-[var(--vox-radius-md)] border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-300">
-            {upgradeNotice}
-          </div>
-        )}
-
-        {liveScreenSharing && (
-          <div className="flex items-center justify-between gap-3 rounded-[var(--vox-radius-md)] border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs text-emerald-200">
-            <span className="inline-flex items-center gap-2 font-medium">
-              <Monitor className="h-4 w-4 text-emerald-400" />
-              You are sharing your screen
-            </span>
-            <button
-              type="button"
-              onClick={() => void stopScreenShare()}
-              className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-500 transition-colors cursor-pointer"
-            >
-              Stop Sharing
-            </button>
-          </div>
-        )}
-
         {/* Centered Unified Stage */}
         <div className="my-auto flex flex-col items-center justify-center gap-4 w-full max-w-6xl mx-auto py-4">
           {spotlightedScreen && (
@@ -409,22 +338,6 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
               })}
           </div>
         </div>
-
-        {!isSfu && diagnostics && (
-          <div className="mx-auto flex flex-wrap items-center justify-center gap-4 rounded-[var(--vox-radius-md)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)] px-4 py-2 text-[11px] text-[var(--vox-text-secondary)]">
-            <span className="inline-flex items-center gap-1 font-medium text-[var(--vox-text-primary)]">
-              <Activity className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
-              Diagnostics
-            </span>
-            <span>ICE: {diagnostics.ice_connection_state}</span>
-            <span>Candidate: {diagnostics.candidate_type}</span>
-            <span>
-              RTT: {diagnostics.rtt_ms != null ? `${diagnostics.rtt_ms.toFixed(1)} ms` : "—"}
-            </span>
-            <span>Lost: {diagnostics.packets_lost}</span>
-            <span>Codec: {diagnostics.codec}</span>
-          </div>
-        )}
 
         <div className="flex flex-col items-center gap-2">
           <VoiceControls

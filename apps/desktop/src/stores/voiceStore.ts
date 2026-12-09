@@ -86,6 +86,8 @@ interface VoiceState {
   loopbackActive: boolean;
   audioLevel: AudioLevelEvent;
   diagnostics: VoiceDiagnosticsDto | null;
+  pingHistory: number[];
+  currentPingMs: number | null;
   upgradeNotice: string | null;
   error: string | null;
 
@@ -121,6 +123,7 @@ interface VoiceState {
   refreshDiagnostics: () => Promise<void>;
   setAudioLevel: (level: AudioLevelEvent) => void;
   setDiagnostics: (diag: VoiceDiagnosticsDto) => void;
+  recordPingSample: (rttMs: number) => void;
   clearError: () => void;
   applyGatewayEvent: (event: GatewayServerEvent, myUserId?: string) => void;
   reset: () => void;
@@ -164,6 +167,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   loopbackActive: false,
   audioLevel: { level_db: -90, speaking: false, loopback_active: false },
   diagnostics: null,
+  pingHistory: [],
+  currentPingMs: null,
   upgradeNotice: null,
   error: null,
 
@@ -212,14 +217,35 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   startCall: async (channelId, targetUserIds) => {
     set({ error: null, upgradeNotice: null });
+    if (get().sfuSession) {
+      await get()
+        .leaveVoiceChannel()
+        .catch(() => {});
+    }
+    if (get().activeCall) {
+      await get()
+        .hangupCall()
+        .catch(() => {});
+    }
     await callStart(channelId, targetUserIds);
   },
 
   acceptIncomingCall: async () => {
     const invite = get().incomingInvite;
     if (!invite) return;
+    set({ incomingInvite: null, error: null, upgradeNotice: null });
+    if (get().sfuSession) {
+      await get()
+        .leaveVoiceChannel()
+        .catch(() => {});
+    }
+    if (get().activeCall && get().activeCall?.call_id !== invite.call.call_id) {
+      await get()
+        .hangupCall()
+        .catch(() => {});
+    }
     await callAccept(invite.call.call_id);
-    set({ incomingInvite: null, activeCall: invite.call, upgradeNotice: null });
+    set({ activeCall: invite.call });
   },
 
   rejectIncomingCall: async () => {
@@ -241,6 +267,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         cameraOn: false,
         screenSharing: false,
         diagnostics: null,
+        pingHistory: [],
+        currentPingMs: null,
         upgradeNotice: null,
       });
       return;
@@ -253,6 +281,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       cameraOn: false,
       screenSharing: false,
       diagnostics: null,
+      pingHistory: [],
+      currentPingMs: null,
       upgradeNotice: null,
     });
   },
@@ -260,8 +290,10 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   joinVoiceChannel: async (channelId, channelName, communityName) => {
     const prevChannelId = get().sfuSession?.channelId;
     if (prevChannelId === channelId) return;
-    if (prevChannelId) {
-      await voiceLeaveChannel(prevChannelId).catch(() => {});
+    if (get().sfuSession) {
+      await get()
+        .leaveVoiceChannel()
+        .catch(() => {});
     }
     if (get().activeCall) {
       await get()
@@ -297,10 +329,18 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       onVideoTracksChanged: (videoTracks) => set({ videoTracks }),
       onConnectionState: (connectionState) =>
         set((s) => (s.sfuSession ? { sfuSession: { ...s.sfuSession, connectionState } } : s)),
+      onPingSample: (rttMs) => get().recordPingSample(rttMs),
       onDisconnected: () =>
         set((s) =>
           s.sfuSession?.channelId === channelId
-            ? { sfuSession: null, videoTracks: [], cameraOn: false, screenSharing: false }
+            ? {
+                sfuSession: null,
+                videoTracks: [],
+                cameraOn: false,
+                screenSharing: false,
+                pingHistory: [],
+                currentPingMs: null,
+              }
             : s,
         ),
       onError: (msg) => set({ error: msg }),
@@ -320,6 +360,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       videoTracks: [],
       cameraOn: false,
       screenSharing: false,
+      pingHistory: [],
+      currentPingMs: null,
     });
   },
 
@@ -658,6 +700,17 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   setDiagnostics: (diagnostics) => {
     set({ diagnostics });
+    if (diagnostics.rtt_ms != null && Number.isFinite(diagnostics.rtt_ms)) {
+      get().recordPingSample(diagnostics.rtt_ms);
+    }
+  },
+
+  recordPingSample: (rttMs) => {
+    const rounded = Math.max(0, Math.round(rttMs));
+    set((s) => ({
+      currentPingMs: rounded,
+      pingHistory: [...s.pingHistory.slice(-23), rounded],
+    }));
   },
 
   clearError: () => {
@@ -722,6 +775,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       }
       case "CALL_MEDIA_STATE": {
         const { call_id, user_id, muted, deafened, speaking, camera_on, screen_sharing } = event.d;
+        p2pClient.updateParticipantMediaState(user_id, Boolean(camera_on), Boolean(screen_sharing));
         set((s) => {
           if (!s.activeCall || s.activeCall.call_id !== call_id) return s;
           return {
@@ -762,6 +816,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
             cameraOn: isThisCall ? false : s.cameraOn,
             screenSharing: isThisCall ? false : s.screenSharing,
             diagnostics: s.activeCall?.call_id === callId ? null : s.diagnostics,
+            pingHistory: isThisCall ? [] : s.pingHistory,
+            currentPingMs: isThisCall ? null : s.currentPingMs,
           };
         });
         break;
@@ -818,6 +874,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
             onVideoTracksChanged: (videoTracks) => set({ videoTracks }),
             onConnectionState: (connectionState) =>
               set((s) => (s.sfuSession ? { sfuSession: { ...s.sfuSession, connectionState } } : s)),
+            onPingSample: (rttMs) => get().recordPingSample(rttMs),
             onError: (msg) => set({ error: msg }),
           })
           .then(() => voiceTeardownP2p())

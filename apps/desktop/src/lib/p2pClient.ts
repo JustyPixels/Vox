@@ -26,6 +26,7 @@ interface PeerSlot {
   pc: RTCPeerConnection;
   polite: boolean;
   makingOffer: boolean;
+  needsRenegotiate: boolean;
   ignoreOffer: boolean;
   pendingIce: RTCIceCandidateInit[];
   audioSender: RTCRtpSender | null;
@@ -33,6 +34,16 @@ interface PeerSlot {
   screenVideoSender: RTCRtpSender | null;
   screenAudioSender: RTCRtpSender | null;
   remoteVideoIds: Set<string>;
+}
+
+interface RemoteAudioEntry {
+  peerId: string;
+  el: HTMLAudioElement;
+}
+
+interface PeerMediaFlags {
+  cameraOn: boolean;
+  screenSharing: boolean;
 }
 
 function mapIceServers(servers: IceServerDto[]): RTCIceServer[] {
@@ -77,7 +88,8 @@ class P2pWebRtcClient {
   private screenStream: MediaStream | null = null;
 
   private peers = new Map<string, PeerSlot>();
-  private audioElements = new Map<string, HTMLAudioElement>();
+  private audioElements = new Map<string, RemoteAudioEntry>();
+  private peerMediaFlags = new Map<string, PeerMediaFlags>();
   private volumes = new Map<string, number>();
   private videoTracks = new Map<string, SfuVideoTrackInfo>();
   private callbacks: P2pConnectCallbacks | null = null;
@@ -126,6 +138,10 @@ class P2pWebRtcClient {
 
     for (const participant of call.participants) {
       if (participant.user_id === myUserId) continue;
+      this.peerMediaFlags.set(participant.user_id, {
+        cameraOn: Boolean(participant.camera_on),
+        screenSharing: Boolean(participant.screen_sharing),
+      });
       if (!this.peers.has(participant.user_id)) {
         this.createPeerSlot(participant.user_id, participant.display_name || participant.username);
       }
@@ -192,6 +208,7 @@ class P2pWebRtcClient {
       pc,
       polite,
       makingOffer: false,
+      needsRenegotiate: false,
       ignoreOffer: false,
       pendingIce: [],
       audioSender: null,
@@ -246,23 +263,50 @@ class P2pWebRtcClient {
       const track = event.track;
       const stream = event.streams[0] ?? new MediaStream([track]);
       if (track.kind === "audio") {
-        let el = this.audioElements.get(peerId);
-        if (!el) {
-          el = document.createElement("audio");
+        // Key by peerId:track.id so screen-share audio never overwrites the peer's mic element!
+        const audioKey = `${peerId}:${track.id}`;
+        let entry = this.audioElements.get(audioKey);
+        if (!entry) {
+          const el = document.createElement("audio");
           el.autoplay = true;
           el.setAttribute("playsinline", "true");
           document.body.appendChild(el);
-          this.audioElements.set(peerId, el);
+          entry = { peerId, el };
+          this.audioElements.set(audioKey, entry);
         }
-        el.srcObject = stream;
-        el.muted = this.deafened;
+        entry.el.srcObject = new MediaStream([track]);
+        entry.el.muted = this.deafened;
         const vol = this.volumes.get(peerId) ?? 1.0;
-        el.volume = Math.max(0, Math.min(1, vol));
-        void el.play().catch(() => {});
+        entry.el.volume = Math.max(0, Math.min(1, vol));
+        void entry.el.play().catch(() => {});
+
+        const removeAudio = () => {
+          const current = this.audioElements.get(audioKey);
+          if (current) {
+            current.el.srcObject = null;
+            current.el.remove();
+            this.audioElements.delete(audioKey);
+          }
+        };
+        track.addEventListener("ended", removeAudio, { once: true });
+        stream.addEventListener(
+          "removetrack",
+          (ev) => {
+            if (ev.track.id === track.id) removeAudio();
+          },
+          { once: true },
+        );
       } else if (track.kind === "video") {
+        const flags = this.peerMediaFlags.get(peerId);
         const existingCount = slot.remoteVideoIds.size;
-        const source: "camera" | "screen_share" =
-          existingCount === 0 && !this.hasRemoteCamera(peerId) ? "camera" : "screen_share";
+        let source: "camera" | "screen_share";
+        if (flags?.screenSharing && !flags.cameraOn) {
+          source = "screen_share";
+        } else if (flags?.cameraOn && !flags.screenSharing) {
+          source = "camera";
+        } else {
+          source = existingCount === 0 && !this.hasRemoteCamera(peerId) ? "camera" : "screen_share";
+        }
         const key = `${peerId}:${track.id}`;
         slot.remoteVideoIds.add(key);
         this.videoTracks.set(key, {
@@ -304,8 +348,13 @@ class P2pWebRtcClient {
 
   private async negotiate(slot: PeerSlot): Promise<void> {
     if (!this.callId) return;
+    if (slot.makingOffer) {
+      slot.needsRenegotiate = true;
+      return;
+    }
     try {
       slot.makingOffer = true;
+      slot.needsRenegotiate = false;
       await slot.pc.setLocalDescription();
       if (slot.pc.localDescription?.sdp) {
         await callSendOffer(this.callId, slot.peerId, slot.pc.localDescription.sdp);
@@ -314,6 +363,10 @@ class P2pWebRtcClient {
       this.callbacks?.onError?.(err instanceof Error ? err.message : "P2P negotiation failed.");
     } finally {
       slot.makingOffer = false;
+      if (slot.needsRenegotiate && slot.pc.signalingState === "stable") {
+        slot.needsRenegotiate = false;
+        void this.negotiate(slot);
+      }
     }
   }
 
@@ -396,8 +449,8 @@ class P2pWebRtcClient {
   setDeafened(deafened: boolean, muted: boolean): void {
     this.deafened = deafened;
     this.muted = muted;
-    for (const el of this.audioElements.values()) {
-      el.muted = deafened;
+    for (const entry of this.audioElements.values()) {
+      entry.el.muted = deafened;
     }
     this.applyMicEnabledState();
   }
@@ -405,9 +458,29 @@ class P2pWebRtcClient {
   setParticipantVolume(userId: string, gain: number): void {
     const clamped = Math.max(0, Math.min(1, gain));
     this.volumes.set(userId, clamped);
-    const el = this.audioElements.get(userId);
-    if (el) {
-      el.volume = clamped;
+    for (const entry of this.audioElements.values()) {
+      if (entry.peerId === userId) {
+        entry.el.volume = clamped;
+      }
+    }
+  }
+
+  updateParticipantMediaState(userId: string, cameraOn: boolean, screenSharing: boolean): void {
+    this.peerMediaFlags.set(userId, { cameraOn, screenSharing });
+    let changed = false;
+    for (const [key, vt] of this.videoTracks.entries()) {
+      if (!vt.isLocal && vt.participantIdentity === userId) {
+        if (screenSharing && !cameraOn && vt.source !== "screen_share") {
+          this.videoTracks.set(key, { ...vt, source: "screen_share" });
+          changed = true;
+        } else if (cameraOn && !screenSharing && vt.source !== "camera") {
+          this.videoTracks.set(key, { ...vt, source: "camera" });
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      this.emitVideoTracks();
     }
   }
 
@@ -505,6 +578,7 @@ class P2pWebRtcClient {
     } else {
       this.videoTracks.delete("local:screen_share");
     }
+    this.applyMicEnabledState();
     this.emitVideoTracks();
   }
 
@@ -625,11 +699,12 @@ class P2pWebRtcClient {
     }
     this.peers.clear();
 
-    for (const el of this.audioElements.values()) {
-      el.srcObject = null;
-      el.remove();
+    for (const entry of this.audioElements.values()) {
+      entry.el.srcObject = null;
+      entry.el.remove();
     }
     this.audioElements.clear();
+    this.peerMediaFlags.clear();
 
     this.localAudioStream?.getTracks().forEach((t) => t.stop());
     this.localAudioStream = null;

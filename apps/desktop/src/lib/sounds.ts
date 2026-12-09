@@ -156,20 +156,63 @@ export function startIncomingRingtone(): void {
     const ctx = new window.AudioContext();
     activeRingtoneCtx = ctx;
 
+    // Warm low-pass filter so the marimba/bell ringtone sounds smooth & Discord-like
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2600, ctx.currentTime);
+    filter.connect(ctx.destination);
+
+    const playBellNote = (freq: number, offset: number, duration: number, vol: number) => {
+      const t = ctx.currentTime + offset;
+      const oscMain = ctx.createOscillator();
+      const oscShimmer = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const shimmerGain = ctx.createGain();
+
+      oscMain.type = "triangle";
+      oscMain.frequency.setValueAtTime(freq, t);
+
+      oscShimmer.type = "sine";
+      oscShimmer.frequency.setValueAtTime(freq * 2, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(vol, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+      shimmerGain.gain.setValueAtTime(0.0001, t);
+      shimmerGain.gain.exponentialRampToValueAtTime(vol * 0.25, t + 0.01);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, t + duration * 0.55);
+
+      oscMain.connect(gain);
+      oscShimmer.connect(shimmerGain);
+      shimmerGain.connect(gain);
+      gain.connect(filter);
+
+      oscMain.start(t);
+      oscShimmer.start(t);
+      oscMain.stop(t + duration + 0.02);
+      oscShimmer.stop(t + duration + 0.02);
+    };
+
     const playRingPattern = () => {
       if (!activeRingtoneCtx) return;
       if (ctx.state === "suspended") {
         void ctx.resume().catch(() => {});
       }
-      // Gentle Discord-like melodic arpeggio
-      playTone(ctx, 587.33, 0.0, 0.16, 0.09, "triangle");
-      playTone(ctx, 739.99, 0.14, 0.16, 0.09, "triangle");
-      playTone(ctx, 880.0, 0.28, 0.2, 0.09, "sine");
-      playTone(ctx, 1174.66, 0.44, 0.28, 0.08, "sine");
+      // Soft B-minor / D-major pentatonic marimba motif (B4 -> D5 -> F#5 -> B5 -> A5 -> F#5 -> D5 -> E5)
+      playBellNote(246.94, 0.0, 0.9, 0.035); // gentle B3 pad
+      playBellNote(493.88, 0.0, 0.22, 0.085); // B4
+      playBellNote(587.33, 0.16, 0.22, 0.085); // D5
+      playBellNote(739.99, 0.32, 0.24, 0.09); // F#5
+      playBellNote(987.77, 0.48, 0.34, 0.095); // B5
+      playBellNote(880.0, 0.82, 0.22, 0.08); // A5
+      playBellNote(739.99, 0.98, 0.22, 0.08); // F#5
+      playBellNote(587.33, 1.14, 0.26, 0.08); // D5
+      playBellNote(659.25, 1.32, 0.42, 0.085); // E5
     };
 
     playRingPattern();
-    activeRingtoneTimer = setInterval(playRingPattern, 2100);
+    activeRingtoneTimer = setInterval(playRingPattern, 2700);
   } catch {
     // Ignore
   }

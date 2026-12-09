@@ -25,6 +25,7 @@ export interface SfuConnectOptions {
   onActiveSpeakers?: (speakerIds: string[]) => void;
   onVideoTracksChanged?: (tracks: SfuVideoTrackInfo[]) => void;
   onConnectionState?: (state: string) => void;
+  onPingSample?: (rttMs: number) => void;
   onDisconnected?: () => void;
   onError?: (message: string) => void;
 }
@@ -129,10 +130,11 @@ export function isUserCancelledCapture(err: unknown): boolean {
 
 class LiveKitSfuClient {
   private room: Room | null = null;
-  private audioElements = new Map<string, HTMLAudioElement>();
+  private audioElements = new Map<string, { identity: string; el: HTMLAudioElement }>();
   private volumes = new Map<string, number>();
   private videoTracks = new Map<string, SfuVideoTrackInfo>();
   private onVideoTracksChanged?: (tracks: SfuVideoTrackInfo[]) => void;
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
   private deafened = false;
 
   private pendingCamera: { stream: MediaStream; opts?: CameraCaptureOptions } | null = null;
@@ -169,7 +171,8 @@ class LiveKitSfuClient {
           el.muted = this.deafened;
           const vol = this.volumes.get(participant.identity) ?? 1.0;
           el.volume = Math.max(0, Math.min(1, vol));
-          this.audioElements.set(participant.identity, el);
+          const audioKey = `${participant.identity}:${pub.trackSid}`;
+          this.audioElements.set(audioKey, { identity: participant.identity, el });
           document.body.appendChild(el);
         } else if (track.kind === Track.Kind.Video) {
           const source: "camera" | "screen_share" =
@@ -193,7 +196,7 @@ class LiveKitSfuClient {
       (track: RemoteTrack, pub: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind === Track.Kind.Audio) {
           track.detach().forEach((el) => el.remove());
-          this.audioElements.delete(participant.identity);
+          this.audioElements.delete(`${participant.identity}:${pub.trackSid}`);
         } else if (track.kind === Track.Kind.Video) {
           const source: "camera" | "screen_share" =
             pub.source === Track.Source.ScreenShare ? "screen_share" : "camera";
@@ -236,6 +239,7 @@ class LiveKitSfuClient {
 
     await room.connect(url, token);
     this.room = room;
+    this.startPingLoop(opts.onPingSample);
 
     if (opts.canPublish && !opts.muted && !opts.deafened) {
       try {
@@ -362,7 +366,7 @@ class LiveKitSfuClient {
     this.activeScreenStream = stream;
     await this.room.localParticipant.publishTrack(videoTrack, {
       source: Track.Source.ScreenShare,
-      simulcast: opts?.simulcast ?? true,
+      simulcast: false,
     });
     const audioTrack = stream.getAudioTracks()[0];
     if (audioTrack) {
@@ -379,8 +383,8 @@ class LiveKitSfuClient {
 
   async setDeafened(deafened: boolean, muted: boolean): Promise<void> {
     this.deafened = deafened;
-    for (const el of this.audioElements.values()) {
-      el.muted = deafened;
+    for (const entry of this.audioElements.values()) {
+      entry.el.muted = deafened;
     }
     if (this.room) {
       await this.room.localParticipant.setMicrophoneEnabled(!deafened && !muted);
@@ -434,9 +438,10 @@ class LiveKitSfuClient {
   setParticipantVolume(identity: string, gain: number): void {
     const clamped = Math.max(0, Math.min(1, gain));
     this.volumes.set(identity, clamped);
-    const el = this.audioElements.get(identity);
-    if (el) {
-      el.volume = clamped;
+    for (const entry of this.audioElements.values()) {
+      if (entry.identity === identity) {
+        entry.el.volume = clamped;
+      }
     }
   }
 
@@ -453,9 +458,52 @@ class LiveKitSfuClient {
     this.onVideoTracksChanged?.(Array.from(this.videoTracks.values()));
   }
 
+  private startPingLoop(onPingSample?: (rttMs: number) => void): void {
+    if (this.statsTimer) {
+      clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+    if (!onPingSample) return;
+    this.statsTimer = setInterval(() => {
+      const room = this.room as unknown as {
+        engine?: {
+          pcManager?: {
+            publisher?: { getStats?: () => Promise<RTCStatsReport> };
+            subscriber?: { getStats?: () => Promise<RTCStatsReport> };
+          };
+        };
+      } | null;
+      const transport = room?.engine?.pcManager?.subscriber ?? room?.engine?.pcManager?.publisher;
+      if (!transport?.getStats) return;
+      void transport
+        .getStats()
+        .then((stats) => {
+          let rttMs: number | null = null;
+          stats.forEach((raw) => {
+            const r = raw as Record<string, unknown>;
+            if (
+              r.type === "candidate-pair" &&
+              (r.nominated === true || r.state === "succeeded") &&
+              typeof r.currentRoundTripTime === "number"
+            ) {
+              rttMs = r.currentRoundTripTime * 1000;
+            }
+          });
+          if (rttMs != null && Number.isFinite(rttMs)) {
+            onPingSample(rttMs);
+          }
+        })
+        .catch(() => {});
+    }, 1000);
+  }
+
   private cleanupAllMedia(clearPending: boolean): void {
-    for (const el of this.audioElements.values()) {
-      el.remove();
+    if (this.statsTimer) {
+      clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+    for (const entry of this.audioElements.values()) {
+      entry.el.remove();
     }
     this.audioElements.clear();
     this.activeCameraStream?.getTracks().forEach((t) => t.stop());

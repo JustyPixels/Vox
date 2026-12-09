@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bell,
   BellOff,
@@ -10,6 +10,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Pencil,
   PhoneOff,
   Radio,
   Settings,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "../../lib/cn";
+import { formatUserHandle, useProfileMediaUrl } from "../../lib/profileMedia";
 import { PREVIEW_COMMUNITIES, PREVIEW_DMS } from "../../mock/previewData";
 import { useAuthStore } from "../../stores/authStore";
 import { useCommunityStore } from "../../stores/communityStore";
@@ -40,6 +42,7 @@ import {
   type PresenceStatus,
   Tooltip,
 } from "../ui";
+import { ConnectionStatusDock } from "./ConnectionStatusDock";
 
 const STATUS_OPTIONS: { value: PresenceStatus; label: string }[] = [
   { value: "online", label: "Online" },
@@ -86,10 +89,8 @@ export function Sidebar() {
     muted: liveMuted,
     deafened: liveDeafened,
     joinVoiceChannel: joinLiveVoiceChannel,
-    leaveVoiceChannel: leaveLiveVoiceChannel,
     toggleMute: toggleLiveMute,
     toggleDeafen: toggleLiveDeafen,
-    hangupCall,
   } = useVoiceStore();
 
   const [textOpen, setTextOpen] = useState(true);
@@ -102,6 +103,27 @@ export function Sidebar() {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [customStatusOpen, setCustomStatusOpen] = useState(false);
   const [customStatusDraft, setCustomStatusDraft] = useState("");
+  const [profilePopupOpen, setProfilePopupOpen] = useState(false);
+  const profilePopupRef = useRef<HTMLDivElement | null>(null);
+  const myBannerUrl = useProfileMediaUrl(authUser?.id, "banner", authUser?.banner_key);
+
+  useEffect(() => {
+    if (!profilePopupOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (profilePopupRef.current && !profilePopupRef.current.contains(e.target as Node)) {
+        setProfilePopupOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfilePopupOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profilePopupOpen]);
 
   const serverDetails = authUser ? detailsById[activeScope] : undefined;
   const activeCommunity = authUser
@@ -520,58 +542,8 @@ export function Sidebar() {
       </div>
 
       {/* Voice Connection Dock */}
-      {sfuSession ? (
-        <div className="border-t border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)]/70 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--vox-success)]">
-              <Radio className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">LiveKit SFU ({sfuSession.connectionState})</span>
-            </div>
-            <p className="truncate text-[11px] text-[var(--vox-text-secondary)]">
-              {sfuSession.channelName}
-              {sfuSession.communityName ? ` · ${sfuSession.communityName}` : ""}
-            </p>
-          </div>
-          <Tooltip content="Disconnect">
-            <Button
-              variant="icon"
-              aria-label="Disconnect voice channel"
-              onClick={() => {
-                if (sfuSession.mode === "call") {
-                  void hangupCall();
-                } else {
-                  void leaveLiveVoiceChannel();
-                }
-              }}
-              className="text-[var(--vox-danger)] hover:bg-[var(--vox-danger)]/15"
-            >
-              <PhoneOff className="h-4 w-4" />
-            </Button>
-          </Tooltip>
-        </div>
-      ) : activeCall ? (
-        <div className="border-t border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)]/70 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--vox-success)]">
-              <Radio className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">P2P Voice Connected</span>
-            </div>
-            <p className="truncate text-[11px] text-[var(--vox-text-secondary)]">
-              {activeCall.participants.length} participant
-              {activeCall.participants.length === 1 ? "" : "s"}
-            </p>
-          </div>
-          <Tooltip content="Hang up">
-            <Button
-              variant="icon"
-              aria-label="Disconnect voice call"
-              onClick={() => void hangupCall()}
-              className="text-[var(--vox-danger)] hover:bg-[var(--vox-danger)]/15"
-            >
-              <PhoneOff className="h-4 w-4" />
-            </Button>
-          </Tooltip>
-        </div>
+      {sfuSession || activeCall ? (
+        <ConnectionStatusDock />
       ) : (
         voiceSession && (
           <div className="border-t border-[var(--vox-border-subtle)] bg-[var(--vox-bg-elevated)]/70 px-3 py-2 flex items-center justify-between gap-2">
@@ -599,63 +571,149 @@ export function Sidebar() {
       )}
 
       {/* User Profile Dock */}
-      <div className="border-t border-[var(--vox-border-subtle)] bg-[var(--vox-bg-canvas)]/70 px-2.5 py-2 flex items-center justify-between gap-2">
-        <DropdownMenu
-          align="start"
-          trigger={
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--vox-radius-sm)] p-1 hover:bg-[var(--vox-bg-hover)] transition-colors cursor-pointer text-left"
-            >
-              <Avatar
-                name={effectiveUser.displayName}
-                userId={authUser?.id}
-                avatarKey={authUser?.avatar_key}
-                color={effectiveUser.color}
-                size="sm"
-                status={effectiveUser.status}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[var(--vox-text-primary)]">
+      <div
+        ref={profilePopupRef}
+        className="relative border-t border-[var(--vox-border-subtle)] bg-[var(--vox-bg-canvas)]/70 px-2.5 py-2 flex items-center justify-between gap-2"
+      >
+        {profilePopupOpen && (
+          <div
+            role="dialog"
+            aria-label="User profile card"
+            className="vox-animate-view absolute bottom-full left-2 mb-2 w-72 z-40 overflow-hidden rounded-[var(--vox-radius-md)] border border-[var(--vox-border-subtle)] bg-[var(--vox-bg-surface)] shadow-[var(--vox-shadow-lg)]"
+          >
+            <div className="relative h-20 w-full bg-gradient-to-r from-teal-600/40 via-cyan-600/30 to-indigo-600/40">
+              {myBannerUrl && (
+                <img
+                  src={myBannerUrl}
+                  alt="Profile banner"
+                  className="h-full w-full object-cover"
+                />
+              )}
+            </div>
+            <div className="px-3.5 pb-3.5 space-y-2.5">
+              <div className="-mt-7 flex items-end justify-between">
+                <div className="rounded-full border-4 border-[var(--vox-bg-surface)] bg-[var(--vox-bg-surface)]">
+                  <Avatar
+                    name={effectiveUser.displayName}
+                    userId={authUser?.id}
+                    avatarKey={authUser?.avatar_key}
+                    color={effectiveUser.color}
+                    size="lg"
+                    status={effectiveUser.status}
+                  />
+                </div>
+                {authUser && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setProfilePopupOpen(false);
+                      openSettings("account");
+                    }}
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>Edit Profile</span>
+                  </Button>
+                )}
+              </div>
+
+              <div>
+                <p className="text-sm font-bold text-[var(--vox-text-primary)]">
                   {effectiveUser.displayName}
                 </p>
-                <p className="truncate text-[11px] text-[var(--vox-text-muted)]">
-                  {effectiveUser.customStatus ??
-                    (authUser?.tag ? `${authUser.username}#${authUser.tag}` : effectiveUser.status)}
+                <p className="text-xs font-mono text-[var(--vox-text-muted)]">
+                  {authUser
+                    ? formatUserHandle(authUser.username, authUser.tag)
+                    : `@${currentUser.username}`}
                 </p>
               </div>
-            </button>
-          }
+
+              {authUser?.bio?.trim() && (
+                <div className="border-t border-[var(--vox-border-subtle)] pt-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vox-text-muted)]">
+                    About Me
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--vox-text-secondary)] whitespace-pre-wrap">
+                    {authUser.bio}
+                  </p>
+                </div>
+              )}
+
+              {effectiveUser.customStatus && (
+                <p className="rounded-[var(--vox-radius-sm)] bg-[var(--vox-bg-elevated)] px-2.5 py-1 text-xs text-[var(--vox-text-secondary)]">
+                  {effectiveUser.customStatus}
+                </p>
+              )}
+
+              <div className="border-t border-[var(--vox-border-subtle)] pt-2 space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vox-text-muted)]">
+                  Status
+                </p>
+                <div className="grid grid-cols-2 gap-1">
+                  {STATUS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        if (authUser) {
+                          void updateMyProfile({ status: opt.value }).catch(() => {});
+                        } else {
+                          setUserStatus(opt.value);
+                        }
+                      }}
+                      className={cn(
+                        "rounded-[var(--vox-radius-sm)] px-2 py-1 text-left text-[11px] font-medium transition-colors cursor-pointer",
+                        effectiveUser.status === opt.value
+                          ? "bg-[var(--vox-bg-active)] text-[var(--vox-accent)]"
+                          : "text-[var(--vox-text-secondary)] hover:bg-[var(--vox-bg-hover)]",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {authUser && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="w-full justify-start text-xs"
+                    onClick={() => {
+                      setProfilePopupOpen(false);
+                      setCustomStatusDraft(authUser.custom_status ?? "");
+                      setCustomStatusOpen(true);
+                    }}
+                  >
+                    Set Custom Status...
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setProfilePopupOpen((v) => !v)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-[var(--vox-radius-sm)] p-1 hover:bg-[var(--vox-bg-hover)] transition-colors cursor-pointer text-left"
         >
-          <DropdownMenuLabel>Set Status</DropdownMenuLabel>
-          {STATUS_OPTIONS.map((opt) => (
-            <DropdownMenuItem
-              key={opt.value}
-              onSelect={() => {
-                if (authUser) {
-                  void updateMyProfile({ status: opt.value }).catch(() => {});
-                } else {
-                  setUserStatus(opt.value);
-                }
-              }}
-            >
-              {opt.label}
-            </DropdownMenuItem>
-          ))}
-          {authUser && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => {
-                  setCustomStatusDraft(authUser.custom_status ?? "");
-                  setCustomStatusOpen(true);
-                }}
-              >
-                Set Custom Status...
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenu>
+          <Avatar
+            name={effectiveUser.displayName}
+            userId={authUser?.id}
+            avatarKey={authUser?.avatar_key}
+            color={effectiveUser.color}
+            size="sm"
+            status={effectiveUser.status}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-[var(--vox-text-primary)]">
+              {effectiveUser.displayName}
+            </p>
+            <p className="truncate text-[11px] text-[var(--vox-text-muted)]">
+              {effectiveUser.customStatus ??
+                (authUser?.tag ? `${authUser.username}#${authUser.tag}` : effectiveUser.status)}
+            </p>
+          </div>
+        </button>
 
         <div className="flex items-center gap-0.5 shrink-0">
           <Tooltip
