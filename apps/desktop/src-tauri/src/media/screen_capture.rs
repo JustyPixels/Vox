@@ -61,7 +61,7 @@ impl ScreenCaptureManager {
             source_id,
             width.clamp(320, 1920),
             height.clamp(180, 1080),
-            fps.clamp(5, 30),
+            fps.clamp(5, 60),
             share_audio,
             stop,
             video_channel,
@@ -135,12 +135,16 @@ mod win_capture {
     };
 
     use super::ScreenSourceDto;
-    use crate::media::app_audio::start_loopback_audio;
+    use crate::media::{
+        app_audio::start_loopback_audio,
+        wgc_capture::{WgcTarget, run_wgc_capture},
+    };
     use windows_core::BOOL;
 
     #[derive(Clone)]
     struct EnumeratedMonitor {
         index: usize,
+        hmon: isize,
         name: String,
         rect: RECT,
     }
@@ -164,6 +168,7 @@ mod win_capture {
             };
             list.push(EnumeratedMonitor {
                 index: idx,
+                hmon: hmon.0 as isize,
                 name,
                 rect: info.monitorInfo.rcMonitor,
             });
@@ -535,7 +540,23 @@ mod win_capture {
                 .name(String::from("vox-screen-video"))
                 .spawn(move || {
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+                        if let Err(wgc_err) = run_wgc_capture(
+                            WgcTarget::Monitor(mon.hmon),
+                            target_w,
+                            target_h,
+                            fps,
+                            Arc::clone(&stop_video),
+                            &video_channel,
+                        ) {
+                            tracing::warn!(%wgc_err, "WGC monitor capture unavailable; falling back to GDI");
+                        } else {
+                            return;
+                        }
+                        if stop_video.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let frame_interval =
+                            Duration::from_nanos(1_000_000_000 / u64::from(fps.clamp(5, 30)));
                         let w = mon.rect.right - mon.rect.left;
                         let h = mon.rect.bottom - mon.rect.top;
                         unsafe {
@@ -589,8 +610,24 @@ mod win_capture {
                 .name(String::from("vox-window-video"))
                 .spawn(move || {
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        if let Err(wgc_err) = run_wgc_capture(
+                            WgcTarget::Window(hwnd_val),
+                            target_w,
+                            target_h,
+                            fps,
+                            Arc::clone(&stop_video),
+                            &video_channel,
+                        ) {
+                            tracing::warn!(%wgc_err, "WGC window capture unavailable; falling back to GDI");
+                        } else {
+                            return;
+                        }
+                        if stop_video.load(Ordering::Relaxed) {
+                            return;
+                        }
                         let hwnd = HWND(hwnd_val as *mut core::ffi::c_void);
-                        let frame_interval = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+                        let frame_interval =
+                            Duration::from_nanos(1_000_000_000 / u64::from(fps.clamp(5, 30)));
                         while !stop_video.load(Ordering::Relaxed) {
                             let started = Instant::now();
                             let is_valid = unsafe { IsWindow(Some(hwnd)).as_bool() };
@@ -655,6 +692,11 @@ mod win_capture {
 
 #[cfg(target_os = "windows")]
 use win_capture::{list_sources_impl, start_capture_impl};
+
+#[cfg(target_os = "windows")]
+pub(crate) fn encode_jpeg_rgb_public(rgb: &[u8], w: u16, h: u16, quality: u8) -> Option<Vec<u8>> {
+    win_capture::encode_jpeg_rgb(rgb, w, h, quality)
+}
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {

@@ -9,9 +9,9 @@ const CHANNELS = {
   },
   releases: {
     title: "# releases",
-    badge: "v0.1.4 · Signed Checksums",
+    badge: "v0.2.0 · Signed Checksums",
     messages: [
-      { author: "Vox Bot", time: "22:00", text: "Vox v0.1.4 is live: Crisp Screen Sharing (P2P + SFU), Single Active Call Guard, Bottom Connection Ping Dock & Profile Pop-up." },
+      { author: "Vox Bot", time: "22:00", text: "Vox v0.2.0 (Phase 14) is live: 60fps Hardware WGC Screen Capture, Rust RNNoise AI Noise Suppression, Fullscreen/PiP Watch Mode & Separate Screen Audio Volume." },
       { author: "Bob", time: "22:03", text: "Verified SHA-256 and switched routing to Prefer SFU." },
     ],
   },
@@ -66,8 +66,8 @@ setup.cmd`,
 7881/tcp, 7882/udp # LiveKit WebRTC SFU media
 50000-52000/udp    # Coturn dynamic relay ports`,
   verify: `# PowerShell (Windows) — Verify SHA-256 against SHA256SUMS.txt
-Get-FileHash .\\Vox_0.1.4_x64-setup.exe -Algorithm SHA256
-Get-FileHash .\\Vox_0.1.4_x64-portable.zip -Algorithm SHA256`,
+Get-FileHash .\\Vox_0.2.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\\Vox_0.2.0_x64-portable.zip -Algorithm SHA256`,
 };
 
 // Interactive Mini-Vox Preview

@@ -201,8 +201,10 @@ impl InputProcessorState {
             .unwrap_or_default();
         let (level_db, vad_speaking) = self.dsp.process_capture_frame(
             &mut mono,
+            self.in_rate,
             s.input_gain,
             s.vad_threshold_db,
+            s.rnnoise_enabled,
             s.noise_gate_enabled,
             s.agc_enabled,
         );

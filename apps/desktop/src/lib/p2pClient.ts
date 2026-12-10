@@ -38,6 +38,7 @@ interface PeerSlot {
 
 interface RemoteAudioEntry {
   peerId: string;
+  isScreenAudio: boolean;
   el: HTMLAudioElement;
 }
 
@@ -91,6 +92,7 @@ class P2pWebRtcClient {
   private audioElements = new Map<string, RemoteAudioEntry>();
   private peerMediaFlags = new Map<string, PeerMediaFlags>();
   private volumes = new Map<string, number>();
+  private screenAudioVolumes = new Map<string, number>();
   private videoTracks = new Map<string, SfuVideoTrackInfo>();
   private callbacks: P2pConnectCallbacks | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
@@ -159,7 +161,7 @@ class P2pWebRtcClient {
     const deviceId = await resolveInputDeviceId(settings.input_device);
     const constraints: MediaTrackConstraints = {
       echoCancellation: true,
-      noiseSuppression: settings.noise_gate_enabled,
+      noiseSuppression: (settings.rnnoise_enabled ?? true) || settings.noise_gate_enabled,
       autoGainControl: settings.agc_enabled,
       sampleRate: { ideal: 48000 },
       channelCount: { ideal: 1 },
@@ -267,16 +269,21 @@ class P2pWebRtcClient {
         const audioKey = `${peerId}:${track.id}`;
         let entry = this.audioElements.get(audioKey);
         if (!entry) {
+          const hasMicAlready = Array.from(this.audioElements.values()).some(
+            (e) => e.peerId === peerId && !e.isScreenAudio,
+          );
           const el = document.createElement("audio");
           el.autoplay = true;
           el.setAttribute("playsinline", "true");
           document.body.appendChild(el);
-          entry = { peerId, el };
+          entry = { peerId, isScreenAudio: hasMicAlready, el };
           this.audioElements.set(audioKey, entry);
         }
         entry.el.srcObject = new MediaStream([track]);
         entry.el.muted = this.deafened;
-        const vol = this.volumes.get(peerId) ?? 1.0;
+        const vol =
+          (entry.isScreenAudio ? this.screenAudioVolumes.get(peerId) : this.volumes.get(peerId)) ??
+          1.0;
         entry.el.volume = Math.max(0, Math.min(1, vol));
         void entry.el.play().catch(() => {});
 
@@ -459,7 +466,17 @@ class P2pWebRtcClient {
     const clamped = Math.max(0, Math.min(1, gain));
     this.volumes.set(userId, clamped);
     for (const entry of this.audioElements.values()) {
-      if (entry.peerId === userId) {
+      if (entry.peerId === userId && !entry.isScreenAudio) {
+        entry.el.volume = clamped;
+      }
+    }
+  }
+
+  setScreenAudioVolume(userId: string, gain: number): void {
+    const clamped = Math.max(0, Math.min(1, gain));
+    this.screenAudioVolumes.set(userId, clamped);
+    for (const entry of this.audioElements.values()) {
+      if (entry.peerId === userId && entry.isScreenAudio) {
         entry.el.volume = clamped;
       }
     }

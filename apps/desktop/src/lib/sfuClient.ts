@@ -130,8 +130,12 @@ export function isUserCancelledCapture(err: unknown): boolean {
 
 class LiveKitSfuClient {
   private room: Room | null = null;
-  private audioElements = new Map<string, { identity: string; el: HTMLAudioElement }>();
+  private audioElements = new Map<
+    string,
+    { identity: string; isScreenAudio: boolean; el: HTMLAudioElement }
+  >();
   private volumes = new Map<string, number>();
+  private screenAudioVolumes = new Map<string, number>();
   private videoTracks = new Map<string, SfuVideoTrackInfo>();
   private onVideoTracksChanged?: (tracks: SfuVideoTrackInfo[]) => void;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
@@ -166,13 +170,21 @@ class LiveKitSfuClient {
       RoomEvent.TrackSubscribed,
       (track: RemoteTrack, pub: RemoteTrackPublication, participant: RemoteParticipant) => {
         if (track.kind === Track.Kind.Audio) {
+          const isScreenAudio = pub.source === Track.Source.ScreenShareAudio;
           const el = track.attach() as HTMLAudioElement;
           el.autoplay = true;
           el.muted = this.deafened;
-          const vol = this.volumes.get(participant.identity) ?? 1.0;
+          const vol =
+            (isScreenAudio
+              ? this.screenAudioVolumes.get(participant.identity)
+              : this.volumes.get(participant.identity)) ?? 1.0;
           el.volume = Math.max(0, Math.min(1, vol));
           const audioKey = `${participant.identity}:${pub.trackSid}`;
-          this.audioElements.set(audioKey, { identity: participant.identity, el });
+          this.audioElements.set(audioKey, {
+            identity: participant.identity,
+            isScreenAudio,
+            el,
+          });
           document.body.appendChild(el);
         } else if (track.kind === Track.Kind.Video) {
           const source: "camera" | "screen_share" =
@@ -439,7 +451,17 @@ class LiveKitSfuClient {
     const clamped = Math.max(0, Math.min(1, gain));
     this.volumes.set(identity, clamped);
     for (const entry of this.audioElements.values()) {
-      if (entry.identity === identity) {
+      if (entry.identity === identity && !entry.isScreenAudio) {
+        entry.el.volume = clamped;
+      }
+    }
+  }
+
+  setScreenAudioVolume(identity: string, gain: number): void {
+    const clamped = Math.max(0, Math.min(1, gain));
+    this.screenAudioVolumes.set(identity, clamped);
+    for (const entry of this.audioElements.values()) {
+      if (entry.identity === identity && entry.isScreenAudio) {
         entry.el.volume = clamped;
       }
     }

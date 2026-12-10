@@ -915,6 +915,7 @@ export interface VoiceSettingsDto {
   screen_resolution: "720p30" | "1080p30" | "1080p60" | string;
   screen_share_audio: boolean;
   simulcast_enabled: boolean;
+  rnnoise_enabled?: boolean;
 }
 
 export interface AudioLevelEvent {

@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, Minimize2, Monitor, Radio, ShieldCheck, Video } from "lucide-react";
+import {
+  Expand,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  PictureInPicture2,
+  Radio,
+  ShieldCheck,
+  Shrink,
+  Video,
+  Volume2,
+} from "lucide-react";
 
 import { isTauriRuntime } from "../../lib/ipc";
 import type { SfuVideoTrackInfo } from "../../lib/sfuClient";
@@ -9,8 +20,17 @@ import { useVoiceStore } from "../../stores/voiceStore";
 import { Avatar, VoiceControls } from "../ui";
 import { ScreenShareModal } from "./ScreenShareModal";
 
-function TrackVideo({ info, contain = false }: { info: SfuVideoTrackInfo; contain?: boolean }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+function TrackVideo({
+  info,
+  contain = false,
+  videoRefExternal,
+}: {
+  info: SfuVideoTrackInfo;
+  contain?: boolean;
+  videoRefExternal?: React.RefObject<HTMLVideoElement | null>;
+}) {
+  const internalRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = videoRefExternal ?? internalRef;
 
   useEffect(() => {
     const el = videoRef.current;
@@ -29,7 +49,7 @@ function TrackVideo({ info, contain = false }: { info: SfuVideoTrackInfo; contai
       };
     }
     return undefined;
-  }, [info.track, info.mediaStreamTrack]);
+  }, [info.track, info.mediaStreamTrack, videoRef]);
 
   return (
     <video
@@ -40,6 +60,39 @@ function TrackVideo({ info, contain = false }: { info: SfuVideoTrackInfo; contai
       className={`h-full w-full ${contain ? "object-contain" : "object-cover"}`}
     />
   );
+}
+
+function useFullscreenToggle(containerRef: React.RefObject<HTMLDivElement | null>) {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, [containerRef]);
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen?.().catch(() => {});
+    } else if (el.requestFullscreen) {
+      void el.requestFullscreen().catch(() => {});
+    }
+  };
+
+  return { isFullscreen, toggleFullscreen };
+}
+
+function togglePictureInPicture(videoEl: HTMLVideoElement | null) {
+  if (!videoEl || typeof document === "undefined") return;
+  if (document.pictureInPictureElement === videoEl) {
+    void document.exitPictureInPicture?.().catch(() => {});
+  } else if (typeof videoEl.requestPictureInPicture === "function") {
+    void videoEl.requestPictureInPicture().catch(() => {});
+  }
 }
 
 interface StageParticipant {
@@ -69,8 +122,17 @@ function ParticipantStageCard({
   spotlighted: boolean;
   onToggleSpotlight: () => void;
 }) {
+  const tileRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { isFullscreen, toggleFullscreen } = useFullscreenToggle(tileRef);
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
+
   return (
     <div
+      ref={tileRef}
+      onDoubleClick={() => {
+        if (cameraTrack) toggleFullscreen();
+      }}
       className={`group relative flex flex-col items-center justify-center overflow-hidden rounded-[var(--vox-radius-lg)] border bg-[var(--vox-bg-elevated)] transition-all ${
         spotlighted ? "w-full max-w-4xl aspect-video" : "w-72 sm:w-80 aspect-video"
       } ${
@@ -81,19 +143,46 @@ function ParticipantStageCard({
     >
       {cameraTrack ? (
         <>
-          <TrackVideo info={cameraTrack} />
-          <button
-            type="button"
-            onClick={onToggleSpotlight}
-            aria-label={spotlighted ? "Exit spotlight" : "Spotlight video"}
-            className="absolute top-2 right-2 rounded-md bg-black/65 p-1.5 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-          >
-            {spotlighted ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
+          <TrackVideo info={cameraTrack} videoRefExternal={videoRef} />
+          <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+            {pipSupported && (
+              <button
+                type="button"
+                onClick={() => togglePictureInPicture(videoRef.current)}
+                aria-label="Pop out Picture-in-Picture"
+                title="Picture-in-Picture"
+                className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+              className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Shrink className="h-3.5 w-3.5" />
+              ) : (
+                <Expand className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleSpotlight}
+              aria-label={spotlighted ? "Exit spotlight" : "Spotlight video"}
+              title={spotlighted ? "Exit Spotlight" : "Spotlight"}
+              className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+            >
+              {spotlighted ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
           <div className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs text-white backdrop-blur-sm">
             <Video className="h-3.5 w-3.5 text-[var(--vox-accent)]" />
             <span>
@@ -165,30 +254,64 @@ function ScreenTile({
   info,
   spotlighted,
   onToggleSpotlight,
+  screenVolume,
+  onScreenVolumeChange,
 }: {
   info: SfuVideoTrackInfo;
   spotlighted: boolean;
   onToggleSpotlight: () => void;
+  screenVolume: number;
+  onScreenVolumeChange: (v: number) => void;
 }) {
+  const tileRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { isFullscreen, toggleFullscreen } = useFullscreenToggle(tileRef);
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
+
   return (
     <div
+      ref={tileRef}
+      onDoubleClick={toggleFullscreen}
       className={`group relative overflow-hidden rounded-[var(--vox-radius-lg)] border border-[var(--vox-border-subtle)] bg-black transition-all ${
         spotlighted ? "w-full max-w-4xl aspect-video" : "w-72 sm:w-80 aspect-video"
       }`}
     >
-      <TrackVideo info={info} contain />
-      <button
-        type="button"
-        onClick={onToggleSpotlight}
-        aria-label={spotlighted ? "Exit spotlight" : "Spotlight screen share"}
-        className="absolute top-2 right-2 rounded-md bg-black/65 p-1.5 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-      >
-        {spotlighted ? (
-          <Minimize2 className="h-3.5 w-3.5" />
-        ) : (
-          <Maximize2 className="h-3.5 w-3.5" />
+      <TrackVideo info={info} contain videoRefExternal={videoRef} />
+      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        {pipSupported && (
+          <button
+            type="button"
+            onClick={() => togglePictureInPicture(videoRef.current)}
+            aria-label="Pop out screen share"
+            title="Picture-in-Picture"
+            className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+          >
+            <PictureInPicture2 className="h-3.5 w-3.5" />
+          </button>
         )}
-      </button>
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+          title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+          className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+        >
+          {isFullscreen ? <Shrink className="h-3.5 w-3.5" /> : <Expand className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={onToggleSpotlight}
+          aria-label={spotlighted ? "Exit spotlight" : "Spotlight screen share"}
+          title={spotlighted ? "Exit Spotlight" : "Spotlight"}
+          className="rounded-md bg-black/65 p-1.5 text-white hover:bg-black/85 cursor-pointer"
+        >
+          {spotlighted ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </div>
       <div className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs text-white backdrop-blur-sm">
         <Monitor className="h-3.5 w-3.5 text-emerald-400" />
         <span>
@@ -196,6 +319,22 @@ function ScreenTile({
           {info.isLocal ? " (You)" : ""}
         </span>
       </div>
+      {!info.isLocal && (
+        <div className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-[10px] text-white opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
+          <Volume2 className="h-3 w-3 text-emerald-400 shrink-0" />
+          <span>{Math.round(screenVolume * 100)}%</span>
+          <input
+            type="range"
+            aria-label={`Screen audio volume for ${info.participantName}`}
+            min={0}
+            max={1}
+            step={0.05}
+            value={screenVolume}
+            onChange={(e) => onScreenVolumeChange(Number(e.target.value))}
+            className="w-16"
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -219,12 +358,14 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
     activeSpeakerIds,
     videoTracks,
     participantVolumes,
+    screenAudioVolumes,
     settings,
     muted: liveMuted,
     deafened: liveDeafened,
     cameraOn: liveCameraOn,
     screenSharing: liveScreenSharing,
     setParticipantVolume,
+    setScreenAudioVolume,
     toggleMute: toggleLiveMute,
     toggleDeafen: toggleLiveDeafen,
     toggleCamera: toggleLiveCamera,
@@ -277,6 +418,10 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
                 info={spotlightedScreen}
                 spotlighted
                 onToggleSpotlight={() => setSpotlightKey(null)}
+                screenVolume={screenAudioVolumes[spotlightedScreen.participantIdentity] ?? 1.0}
+                onScreenVolumeChange={(v) =>
+                  setScreenAudioVolume(spotlightedScreen.participantIdentity, v)
+                }
               />
             </div>
           )}
@@ -311,6 +456,8 @@ export function VoiceStageView({ channelName }: { channelName: string }) {
                   info={st}
                   spotlighted={false}
                   onToggleSpotlight={() => setSpotlightKey(st.key)}
+                  screenVolume={screenAudioVolumes[st.participantIdentity] ?? 1.0}
+                  onScreenVolumeChange={(v) => setScreenAudioVolume(st.participantIdentity, v)}
                 />
               ))}
 

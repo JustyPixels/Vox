@@ -4,6 +4,7 @@ pub mod codec;
 pub mod dsp;
 pub mod p2p;
 pub mod screen_capture;
+pub mod wgc_capture;
 
 use std::{
     collections::VecDeque,

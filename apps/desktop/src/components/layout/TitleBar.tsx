@@ -72,7 +72,7 @@ export function TitleBar() {
           Vox
         </span>
         <span className="rounded bg-[var(--vox-bg-elevated)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--vox-text-muted)] pointer-events-none">
-          v0.1.4
+          v0.2.0
         </span>
       </div>
 

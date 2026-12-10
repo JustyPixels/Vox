@@ -775,6 +775,22 @@ export function SettingsModal() {
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
+                    <div>
+                      <span className="text-xs font-medium">AI Noise Suppression (RNNoise)</span>
+                      <p className="text-[11px] text-[var(--vox-text-secondary)]">
+                        Filters keyboard clicks, fans, and background noise in real time.
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label="AI Noise Suppression (RNNoise)"
+                      checked={voiceSettings.rnnoise_enabled ?? true}
+                      onCheckedChange={(v) =>
+                        void updateVoiceSettings({ ...voiceSettings, rnnoise_enabled: v })
+                      }
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
                     <span className="text-xs font-medium">
                       Hide IP in P2P Calls (TURN Relay Only)
                     </span>

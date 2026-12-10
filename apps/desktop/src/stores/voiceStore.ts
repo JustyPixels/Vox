@@ -79,6 +79,7 @@ interface VoiceState {
   activeSpeakerIds: string[];
   videoTracks: SfuVideoTrackInfo[];
   participantVolumes: Record<string, number>;
+  screenAudioVolumes: Record<string, number>;
   muted: boolean;
   deafened: boolean;
   cameraOn: boolean;
@@ -109,6 +110,7 @@ interface VoiceState {
   leaveVoiceChannel: () => Promise<void>;
   loadCommunityVoiceStates: (communityId: string) => Promise<void>;
   setParticipantVolume: (userId: string, volume: number) => void;
+  setScreenAudioVolume: (userId: string, volume: number) => void;
   handlePttState: (active: boolean) => void;
   toggleMute: () => Promise<void>;
   toggleDeafen: () => Promise<void>;
@@ -147,6 +149,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettingsDto = {
   screen_resolution: "1080p30",
   screen_share_audio: true,
   simulcast_enabled: true,
+  rnnoise_enabled: true,
 };
 
 export const useVoiceStore = create<VoiceState>((set, get) => ({
@@ -160,6 +163,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   activeSpeakerIds: [],
   videoTracks: [],
   participantVolumes: {},
+  screenAudioVolumes: {},
   muted: false,
   deafened: false,
   cameraOn: false,
@@ -388,6 +392,17 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
     }
     set((s) => ({
       participantVolumes: { ...s.participantVolumes, [userId]: volume },
+    }));
+  },
+
+  setScreenAudioVolume: (userId, volume) => {
+    if (get().sfuSession) {
+      sfuClient.setScreenAudioVolume(userId, volume);
+    } else if (get().activeCall) {
+      p2pClient.setScreenAudioVolume(userId, volume);
+    }
+    set((s) => ({
+      screenAudioVolumes: { ...s.screenAudioVolumes, [userId]: volume },
     }));
   },
 
@@ -908,6 +923,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       activeSpeakerIds: [],
       videoTracks: [],
       participantVolumes: {},
+      screenAudioVolumes: {},
       muted: false,
       deafened: false,
       cameraOn: false,
